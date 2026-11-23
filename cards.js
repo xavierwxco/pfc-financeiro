@@ -190,8 +190,11 @@ function payInvoice(key){
  const card=cards.find(c=>c.id===cardId);
  const invItems=installments.filter(i=>i.invoice_due_on.slice(0,7)===month && purchases.some(p=>p.id===i.purchase_id&&p.card_id===cardId));
  const totalCents=invItems.reduce((s,i)=>s+Math.round(Number(i.amount)*100),0);
- const paidCents=invoicePayments.filter(p=>p.card_id===cardId&&p.invoice_month.slice(0,7)===month)
-   .reduce((s,p)=>s+Math.round(Number(p.amount)*100),0);
+ // Somente pagamentos ativos reduzem o saldo pendente.
+ const reversedPaymentIds=new Set(paymentReversals.map(r=>r.invoice_payment_id));
+ const paidCents=invoicePayments.filter(p=>
+   p.card_id===cardId && p.invoice_month.slice(0,7)===month && !reversedPaymentIds.has(p.id)
+ ).reduce((s,p)=>s+Math.round(Number(p.amount)*100),0);
  const pendingCents=totalCents-paidCents;
  if(!card||!invItems.length||pendingCents<=0){setStatus('Fatura quitada ou não encontrada.');return;}
  const owners=Object.entries(C.members).map(([id,name])=>`<option value="${escape(id)}">${escape(name)}</option>`).join('');

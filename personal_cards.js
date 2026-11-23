@@ -8,6 +8,26 @@ const monthFirst=s=>s?`${s.slice(0,7)}-01`:'';
 const round=n=>Math.round((Number(n)||0)*100)/100;
 let owner=null,epoch=0,cards=[],purchases=[],installments=[],payments=[],reversals=[],categories=[],walletExpenses=[],expenseLinks=[],categoryChart=null,trendChart=null;
 const info=s=>{if($('personalCardsMessage'))$('personalCardsMessage').textContent=s||'';};
+// Lote 4: mensagem de pagamento visivel junto ao formulario, sem modificar a RPC.
+function paymentNotice(text, isError=false){
+ const form=$('pcPaymentForm');
+ if(!form)return;
+ let line=$('pcPaymentFeedback');
+ if(!line){
+   line=document.createElement('p');
+   line.id='pcPaymentFeedback';
+   line.className='ppc-feedback';
+   line.setAttribute('role','alert');
+   line.setAttribute('aria-live','assertive');
+   line.style.margin='10px 0';
+   const note=form.querySelector('.ppc-private-note');
+   if(note)form.insertBefore(line,note);else form.appendChild(line);
+ }
+ line.textContent=text||'';
+ line.hidden=!text;
+ line.style.color=isError?'#b42318':'';
+}
+
 function reset(){++epoch;if(categoryChart){categoryChart.destroy();categoryChart=null;}if(trendChart){trendChart.destroy();trendChart=null;}owner=null;cards=[];purchases=[];installments=[];payments=[];reversals=[];categories=[];walletExpenses=[];expenseLinks=[];if($('personalCardsList'))$('personalCardsList').innerHTML='Faça login para consultar seus cartões pessoais.';if($('personalInvoices'))$('personalInvoices').innerHTML='';if($('pcWalletPurchasesTotal'))$('pcWalletPurchasesTotal').textContent=money(0);if($('pcWalletCategories'))$('pcWalletCategories').textContent='Carteira privada indisponível.';if($('pcReportCategoryRows'))$('pcReportCategoryRows').textContent='';info('');}
 async function load(){const call=++epoch;const user=window.PFC_CURRENT_USER;if(!user?.id||!config?.householdId)return;owner=user.id;info('Carregando cartões pessoais…');
 try{const responses=await Promise.all([
@@ -54,7 +74,7 @@ if(!payload.name||!Number.isFinite(payload.credit_limit)||payload.credit_limit<0
 const b=$('pcSaveCard');b.disabled=true;try{const q=id?sb.from('ppc_personal_cards').update(payload).eq('id',id).eq('owner_user_id',owner):sb.from('ppc_personal_cards').insert({...payload,owner_user_id:owner});const {error}=await q;if(error)throw error;form.reset();delete form.dataset.editId;$('pcSaveCard').textContent='Salvar cartão';await load();}catch(e){info('Falha ao salvar cartão: '+e.message);}finally{b.disabled=false;}}
 async function savePurchase(e){e.preventDefault();if(!owner)return;const card=selectedCard(),editingNow=!!$('pcPurchaseForm').dataset.editPurchase;if(!card||(!card.active&&!editingNow)){info('Selecione cartão ativo para nova compra.');return;}const amount=Number($('pcPurchaseAmount').value),count=Number($('pcCount').value);if(!Number.isFinite(amount)||amount<=0||count<1||count>48){info('Valor ou número de parcelas inválido.');return;}
 const btn=$('pcPurchaseSave'),editing=$('pcPurchaseForm').dataset.editPurchase;btn.disabled=true;try{let error;if(editing){const reason=prompt('Motivo da correção (mínimo 5 caracteres):');if(reason===null)return;({error}=await sb.rpc('ppc_personal_card_edit_purchase',{p_purchase:editing,p_description:$('pcDescription').value.trim(),p_category:$('pcCategory').value,p_purchase_date:$('pcPurchaseDate').value,p_first_month:monthFirst($('pcFirstMonth').value),p_amount:amount,p_installments:count,p_reason:reason}));}else{({error}=await sb.rpc('ppc_personal_card_add_purchase',{p_card:card.id,p_description:$('pcDescription').value.trim(),p_category:$('pcCategory').value,p_purchase_date:$('pcPurchaseDate').value,p_first_month:monthFirst($('pcFirstMonth').value),p_amount:amount,p_installments:count}));}if(error)throw error;clearPurchaseEdit();await load();info(editing?'Compra corrigida, com auditoria.':'Compra registrada e parcelada. Sem lançamento automático no PPC/PFC.');}catch(e){info('Não foi possível registrar compra: '+e.message);}finally{btn.disabled=false;}}
-async function savePayment(e){e.preventDefault();if(!owner)return;const card=selectedCard(),month=$('pcInvoiceMonth').value,amount=Number($('pcPaymentAmount').value);if(!card||!month||!Number.isFinite(amount)||amount<=0){info('Selecione fatura e valor válido.');return;}const btn=$('pcPaySave');btn.disabled=true;try{const {error}=await sb.rpc('ppc_personal_card_pay_invoice',{p_card:card.id,p_month:month,p_amount:amount,p_paid_on:$('pcPaidOn').value});if(error)throw error;await load();info('Pagamento registrado somente na fatura pessoal, sem nova despesa na carteira.');}catch(e){info('Pagamento não registrado: '+e.message);}finally{btn.disabled=false;}}
+async function savePayment(e){e.preventDefault();if(!owner)return;paymentNotice('');const card=selectedCard(),month=$('pcInvoiceMonth').value,amount=Number($('pcPaymentAmount').value);if(!card||!month||!Number.isFinite(amount)||amount<=0){const msg='Selecione fatura e valor válido.';paymentNotice(msg,true);info(msg);return;}const btn=$('pcPaySave');btn.disabled=true;try{const {error}=await sb.rpc('ppc_personal_card_pay_invoice',{p_card:card.id,p_month:month,p_amount:amount,p_paid_on:$('pcPaidOn').value});if(error)throw error;await load();paymentNotice('Pagamento registrado com sucesso.');info('Pagamento registrado somente na fatura pessoal, sem nova despesa na carteira.');}catch(e){const msg='Pagamento não registrado: '+(e?.message||'Verifique o valor e tente novamente.');paymentNotice(msg,true);info(msg);}finally{btn.disabled=false;}}
 async function reverse(id){const reason=prompt('Informe o motivo obrigatório do estorno (mínimo 5 caracteres):');if(reason===null)return;try{const {error}=await sb.rpc('ppc_personal_card_reverse_payment',{p_payment:id,p_reason:reason});if(error)throw error;await load();info('Pagamento estornado; saldo da fatura restaurado.');}catch(e){info('Estorno não realizado: '+e.message);}}
 
 function clearPurchaseEdit(){delete $('pcPurchaseForm').dataset.editPurchase;$('pcPurchaseForm').reset();$('pcPurchaseSave').textContent='Registrar compra pessoal';$('pcPurchaseEditCancel').hidden=true;$('pcCardSelect').disabled=false;$('pcPurchaseDate').value=localDate();$('pcFirstMonth').value=localDate().slice(0,7);}
@@ -74,7 +94,7 @@ $('pcReconcileLink')?.addEventListener('click',()=>void linkExpense(false));
 $('pcReconcileUnlink')?.addEventListener('click',()=>void linkExpense(true));
 
 $('pcCardForm')?.addEventListener('submit',saveCard);$('pcPurchaseForm')?.addEventListener('submit',savePurchase);$('pcPaymentForm')?.addEventListener('submit',savePayment);
-$('pcCardSelect')?.addEventListener('change',()=>{renderInvoices();renderPurchases();renderPayments();});for(const id of ['pcReportMonth','pcReportYear','pcReportBasis','pcReportCard'])$(id)?.addEventListener('change',renderAnalytics);$('ppcPeriod')?.addEventListener('change',renderWalletCardInsights);$('pcInvoiceMonth')?.addEventListener('change',()=>{const x=invoiceRows($('pcCardSelect').value).find(x=>x.month===$('pcInvoiceMonth').value);$('pcPaymentAmount').value=x?.open>0?x.open.toFixed(2):'';});
+$('pcCardSelect')?.addEventListener('change',()=>{paymentNotice('');renderInvoices();renderPurchases();renderPayments();});for(const id of ['pcReportMonth','pcReportYear','pcReportBasis','pcReportCard'])$(id)?.addEventListener('change',renderAnalytics);$('ppcPeriod')?.addEventListener('change',renderWalletCardInsights);$('pcInvoiceMonth')?.addEventListener('change',()=>{paymentNotice('');const x=invoiceRows($('pcCardSelect').value).find(x=>x.month===$('pcInvoiceMonth').value);$('pcPaymentAmount').value=x?.open>0?x.open.toFixed(2):'';});
 $('personalPayments')?.addEventListener('click',e=>{const b=e.target.closest('[data-pc-reverse]');if(b)void reverse(b.dataset.pcReverse);});
 $('personalCardsList')?.addEventListener('click',e=>{const b=e.target.closest('[data-pc-edit]');if(!b)return;const x=cards.find(c=>c.id===b.dataset.pcEdit);if(!x)return;$('pcCardForm').dataset.editId=x.id;$('pcName').value=x.name;$('pcLimit').value=x.credit_limit;$('pcClosing').value=x.closing_day;$('pcDue').value=x.due_day;$('pcActive').checked=x.active;$('pcSaveCard').textContent='Atualizar cartão';$('pcCardForm').scrollIntoView({behavior:'smooth',block:'center'});});
 $('pcCancelEdit')?.addEventListener('click',()=>{delete $('pcCardForm').dataset.editId;$('pcCardForm').reset();$('pcSaveCard').textContent='Salvar cartão';});

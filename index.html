@@ -5,9 +5,10 @@
   <meta name="theme-color" content="#101828"><title>PFC — Financeira Completa</title>
   <link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=Manrope:wght@500;600;700;800&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="styles.css">
+  <link rel="stylesheet" href="styles.css?v=511">
 </head>
 <body>
+
 <div id="pfc-loading">Carregando o PFC…</div>
 <section id="pfc-login" style="display:none"><form id="pfc-login-form" class="pfc-login-card">
 <div class="brand"><div class="brand-mark">P</div><div><strong>PFC</strong><small>Financeira Completa</small></div></div>
@@ -163,10 +164,11 @@
           </form>
         </article>
         <article class="panel rec-editor" id="recurringPaymentEditor" hidden>
-          <h2>Confirmar pagamento da conta fixa</h2><p class="rec-hint" id="recurringPaymentSummary"></p>
+          <h2>Confirmar pagamento recorrente</h2><p class="rec-hint" id="recurringPaymentSummary"></p>
           <form id="recurringPaymentForm">
             <input name="recurringId" type="hidden">
             <div class="rec-fields">
+              <label>Valor efetivamente pago neste mês (R$)<input name="paidAmount" type="number" step="0.01" min="0.01" max="999999999999.99" required></label>
               <label>Data efetiva do pagamento<input name="paidOn" type="date" required></label>
               <label>Quem efetivamente pagou<select name="paidBy" required></select></label>
             </div>
@@ -257,7 +259,7 @@
  <p class="bank509-status" id="bank509Status" role="status">Carregando…</p>
  <div class="bank509-grid">
   <article class="panel bank509-panel"><div class="panel-head"><div><h2>Nova conta</h2><p>Saldo inicial não é receita. Apenas o responsável deve cadastrar uma conta familiar.</p></div></div>
-   <form id="bank509NewAccount" class="bank509-form"><label>Banco<select name="bank_name" required><option>Nubank</option><option>Inter</option><option>C6 Bank</option><option>PicPay</option><option>Mercado Pago</option><option>Outro banco</option></select></label><label>Identificação<input name="account_label" maxlength="100" required placeholder="Ex.: Conta principal ou reserva" /></label><div class="form-row"><label>Tipo<select name="scope"><option value="personal">Pessoal — somente eu</option><option value="family">Familiar — Xavier e Talita</option></select></label><label>Saldo inicial (R$)<input name="opening_balance" type="number" min="0" step="0.01" required value="0" /></label></div><label>Data de abertura do controle<input id="bank509OpeningDate" name="opening_date" type="date" required /></label><button type="submit" class="primary-btn">Cadastrar conta</button></form>
+   <form id="bank509NewAccount" class="bank509-form"><label>Banco<select id="bank509BankSelect" name="bank_name" required><option>Nubank</option><option>Inter</option><option>C6 Bank</option><option>PicPay</option><option>Mercado Pago</option><option value="Outro banco">Outro banco</option></select></label><label id="bank509CustomBankWrap" hidden>Nome do banco ou instituição<input id="bank509CustomBank" name="custom_bank_name" type="text" minlength="2" maxlength="80" autocomplete="organization" placeholder="Ex.: Banco do Brasil, Itaú, Caixa" disabled></label><label>Identificação<input name="account_label" maxlength="100" required placeholder="Ex.: Conta principal ou reserva" /></label><div class="form-row"><label>Tipo<select name="scope"><option value="personal">Pessoal — somente eu</option><option value="family">Familiar — Xavier e Talita</option></select></label><label>Saldo inicial (R$)<input name="opening_balance" type="number" min="0" step="0.01" required value="0" /></label></div><label>Data de abertura do controle<input id="bank509OpeningDate" name="opening_date" type="date" required /></label><button type="submit" class="primary-btn">Cadastrar conta</button></form>
   </article>
   <article class="panel bank509-panel"><div class="panel-head"><div><h2>Minhas contas e saldos</h2><p>Contas familiares e pessoais autorizadas, sem expor a carteira privada do outro usuário.</p></div><button id="bank509Refresh" type="button" class="outline-btn">Atualizar</button></div><div id="bank509Accounts" class="bank509-account-list"></div></article>
   <article class="panel bank509-panel"><div class="panel-head"><div><h2>Registrar entrada ou saída</h2><p>Controle de banco: não cria lançamento financeiro automaticamente.</p></div></div><form id="bank509NewMovement" class="bank509-form"><label>Conta<select name="account_id" id="bank509MovementAccount" required></select></label><div class="form-row"><label>Operação<select name="kind"><option value="credit">Entrada</option><option value="debit">Saída</option></select></label><label>Valor (R$)<input name="amount" type="number" min="0.01" step="0.01" required /></label></div><div class="form-row"><label>Data<input id="bank509MovementDate" name="movement_date" type="date" required /></label><label>Categoria/Referência<input name="category" maxlength="80" placeholder="Ex.: Aluguel (referência)" /></label></div><label>Descrição<input name="description" maxlength="160" required placeholder="Ex.: Aluguel recebido" /></label><button type="submit" class="primary-btn">Registrar movimentação</button></form></article>
@@ -337,7 +339,7 @@
    <div class="p46-subsection"><h3>Auditoria administrativa</h3><div id="p46Audit" class="p46-audit"></div></div>
   </article>
   <article class="panel p46-panel"><div class="p46-block-head"><span class="p46-block-icon">▤</span><div><h2>Dados e importação</h2><p>Leitura e conferência de planilhas existentes.</p></div></div><label class="upload-btn">Selecionar arquivo Excel<input type="file" id="workbookInput" accept=".xlsx,.xls" hidden></label><p id="importStatus" class="import-status">Aguardando arquivo .xlsx</p><p class="p46-note">A importação faz apenas a leitura inicial e não grava lançamentos automaticamente.</p></article>
-  <article class="panel p46-panel"><div class="p46-block-head"><span class="p46-block-icon">✓</span><div><h2>Segurança e sistema</h2><p>Sessão autenticada e sincronização familiar.</p></div></div><div class="p46-system-line"><span>Conexão Supabase</span><b id="p46Connection">Conectado</b></div><div class="p46-system-line"><span>Versão</span><b>4.6</b></div><div class="p46-system-line"><span>Seu papel</span><b id="p46RoleLabel">Membro</b></div><p class="p46-note">Permissões administrativas são verificadas novamente no banco. Não coloque chaves secretas no GitHub.</p></article>
+  <article class="panel p46-panel"><div class="p46-block-head"><span class="p46-block-icon">✓</span><div><h2>Segurança e sistema</h2><p>Sessão autenticada e sincronização familiar.</p></div></div><div class="p46-system-line"><span>Conexão Supabase</span><b id="p46Connection">Conectado</b></div><div class="p46-system-line"><span>Versão</span><b>5.0.11</b></div><div class="p46-system-line"><span>Seu papel</span><b id="p46RoleLabel">Membro</b></div><p class="p46-note">Permissões administrativas são verificadas novamente no banco. Não coloque chaves secretas no GitHub.</p></article>
  </div>
 </section>
     </section>
@@ -352,5 +354,6 @@
 <div class="form-row"><label>Categoria<select name="category" id="ppcCategory" required></select></label><label>Data<input name="entry_date" type="date" required /></label></div>
 <label>Observações (privadas)<input name="notes" maxlength="500" placeholder="Opcional" /></label>
 <div class="modal-actions"><button type="button" class="outline-btn" id="ppcModalCancel">Cancelar</button><button type="submit" class="primary-btn" id="ppcSubmit">Salvar</button></div></form></div>
-<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script><script src="config.js"></script><script src="https://cdn.jsdelivr.net/npm/chart.js"></script><script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script><script src="app.js"></script><script src="cards.js"></script><script src="reports.js"></script><script src="corrections.js"></script><script src="settlement_cancel.js"></script><script src="recurring.js"></script><script src="admin.js"></script><script src="ppc.js"></script><script src="payroll.js"></script><script src="personal_cards.js"></script><script src="ppc_dashboard_508.js"></script><script src="bank_accounts_509.js"></script><script src="pockets_510.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script><script src="config.js?v=511"></script><script src="https://cdn.jsdelivr.net/npm/chart.js"></script><script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script><script src="app.js?v=511"></script><script src="cards.js?v=511"></script><script src="reports.js?v=511"></script><script src="corrections.js?v=511"></script><script src="settlement_cancel.js?v=511"></script><script src="recurring.js?v=511"></script><script src="admin.js?v=511"></script><script src="ppc.js?v=511"></script><script src="payroll.js?v=511"></script><script src="personal_cards.js?v=511"></script><script src="ppc_dashboard_508.js?v=511"></script><script src="bank_accounts_509.js?v=511"></script><script src="pockets_510.js?v=511"></script>
+<script src="pfc511_receita_form_ui.js?v=511"></script>
 </body></html>

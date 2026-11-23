@@ -112,17 +112,18 @@ async function submitReversal(e){e.preventDefault();if(busy)return;
  finally{busy=false;button.disabled=false}
 }
 function markPaid(id){const base=recurring.find(x=>x.id===id),r=base&&viewAt(base,period);if(!r||paid(r,period)||!r.active)return;
- const f=$('recurringPaymentForm');f.elements.recurringId.value=r.id;f.elements.paidOn.value=today();f.elements.paidBy.innerHTML=optionsMembers();f.elements.paidBy.value=r.payer_user_id;
- $('recurringPaymentSummary').textContent=`${r.description} · ${monthLabel(period)} · ${brl(r.amount)} · ${r.expense_scope==='common'?'Despesa comum 50/50':'Despesa individual'}. O pagamento será registrado no extrato.`;
+ const f=$('recurringPaymentForm');f.elements.recurringId.value=r.id;f.elements.paidAmount.value=Number(r.amount).toFixed(2);f.elements.paidOn.value=today();f.elements.paidBy.innerHTML=optionsMembers();f.elements.paidBy.value=r.payer_user_id;
+ $('recurringPaymentSummary').textContent=`${r.description} · ${monthLabel(period)} · Valor sugerido: ${brl(r.amount)} · ${r.expense_scope==='common'?'Despesa comum 50/50':'Despesa individual'}. Edite o valor deste mês se necessário; o valor sugerido para os próximos meses não será alterado.`;
  $('recurringPaymentEditor').hidden=false;
  $('recurringPaymentEditor').scrollIntoView({block:'start',behavior:'smooth'});
 }
 async function submitPayment(e){e.preventDefault();if(busy)return;
- const f=e.target,id=f.elements.recurringId.value,base=recurring.find(x=>x.id===id),r=base&&viewAt(base,period),paidOn=f.elements.paidOn.value,paidBy=f.elements.paidBy.value;
+ const f=e.target,id=f.elements.recurringId.value,base=recurring.find(x=>x.id===id),r=base&&viewAt(base,period),paidOn=f.elements.paidOn.value,paidBy=f.elements.paidBy.value,amountText=f.elements.paidAmount.value.trim(),amount=Number(amountText);
  if(!r||!eligible(r,period)||paid(r,period)){message('Pagamento já registrado ou conta desativada. Atualize a lista.',true);return}
  if(!paidOn||!paidBy){message('Preencha a data e o pagador.',true);return}
+ if(!/^\d+(?:\.\d{1,2})?$/.test(amountText)||!Number.isFinite(amount)||amount<=0||amount>999999999999.99){message('Informe um valor pago positivo, com no máximo duas casas decimais.',true);return}
  busy=true;const b=f.querySelector('[type=submit]');b.disabled=true;message('Registrando pagamento...');
- try{const {error}=await sb.rpc('pfc_pay_recurring',{p_recurring_id:id,p_period_month:period,p_paid_on:paidOn,p_paid_by:paidBy});if(error)throw error;
+ try{const {error}=await sb.rpc('pfc_pay_recurring',{p_recurring_id:id,p_period_month:period,p_paid_on:paidOn,p_paid_by:paidBy,p_amount:amount});if(error)throw error;
   $('recurringPaymentEditor').hidden=true;
   await load();window.dispatchEvent(new Event('pfc:invoicePaid'));message('Pagamento confirmado. Extrato e acerto serão atualizados.');
  }catch(err){await load().catch(()=>{});message(err.message||'Não foi possível registrar pagamento.',true)}finally{busy=false;b.disabled=false}

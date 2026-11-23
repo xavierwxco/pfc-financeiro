@@ -5,7 +5,30 @@ const brl=n=>Number(n||0).toLocaleString('pt-BR',{style:'currency',currency:'BRL
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const localDate=()=>{const d=new Date();return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`;};
 let accounts=[],movements=[],transfers=[],audit=[],serverBalances=new Map(),requestId=0,sessionUser=null,busy=false;
-function status(msg,bad=false){const el=$('bank509Status');if(el){el.textContent=msg;el.classList.toggle('bank509-error',bad);}}
+function status(msg,bad=false){
+ const el=$('bank509Status');
+ if(el){el.textContent=msg;el.classList.toggle('bank509-error',bad);}
+ const near=$('bank509MovementFeedback');
+ if(near && movementFeedbackActive){
+  near.textContent=msg;
+  near.style.color=bad?'#b42318':'#155e36';
+  near.style.background=bad?'#fff1f0':'#effaf2';
+  near.style.border='1px solid '+(bad?'#f5b8b4':'#b7e2c4');
+  near.hidden=false;
+ }
+}
+function ensureMovementFeedback(){
+ const form=$('bank509NewMovement');
+ if(!form||$('bank509MovementFeedback'))return;
+ const p=document.createElement('p');
+ p.id='bank509MovementFeedback';
+ p.setAttribute('role','alert');
+ p.setAttribute('aria-live','assertive');
+ p.hidden=true;
+ p.style.cssText='margin:10px 0 0;padding:12px;border-radius:8px;font-weight:600;overflow-wrap:anywhere;';
+ form.appendChild(p);
+}
+let movementFeedbackActive=false;
 function acctName(a){return `${a.bank_name} · ${a.account_label}`;}
 function balance(a){return Number(serverBalances.get(a.id)??a.opening_balance);}
 function clear(){requestId++;sessionUser=null;accounts=[];movements=[];transfers=[];audit=[];serverBalances=new Map();if($('bank509Accounts'))$('bank509Accounts').innerHTML='';if($('bank509Movements'))$('bank509Movements').innerHTML='';status('Entre para consultar suas contas.');}
@@ -29,9 +52,36 @@ $('bank509Transfers').innerHTML=transfers.length?transfers.slice(0,50).map(t=>{c
 $('bank509Audit').textContent=audit.length?audit.map(a=>`${a.action} · ${new Date(a.created_at).toLocaleString('pt-BR')}`).join(' | '):'Nenhuma operação auditada nesta sessão.';
 }
 async function rpc(fn,args,success){if(busy)return;busy=true;status('Salvando operação…');try{const {error}=await sb.rpc(fn,args);if(error)throw error;await load();status(success);}catch(e){status('Não foi possível concluir: '+(e.message||String(e)),true);}finally{busy=false;}}
-$('bank509NewAccount')?.addEventListener('submit',async e=>{e.preventDefault();const f=e.currentTarget;const form=new FormData(f);const scope=String(form.get('scope'));const bank=String(form.get('bank_name')||'').trim();const label=String(form.get('account_label')||'').trim();const opening=Number(form.get('opening_balance'));const date=String(form.get('opening_date'));if(!confirm(`Criar conta ${bank} (${scope==='family'?'familiar':'pessoal'}) com saldo inicial ${brl(opening)} em ${date}? O saldo inicial será histórico, não receita.`))return;
-await rpc('pfc509_create_account',{p_household:config.householdId,p_scope:scope,p_bank:bank,p_label:label,p_opening:opening,p_open_date:date},'Conta cadastrada com saldo inicial.');if(!$('bank509Status')?.classList.contains('bank509-error'))f.reset();});
-$('bank509NewMovement')?.addEventListener('submit',async e=>{e.preventDefault();const f=e.currentTarget,d=new FormData(f);const amount=Number(d.get('amount'));if(!confirm(`${d.get('kind')==='credit'?'Creditar':'Debitar'} ${brl(amount)}? Não criará lançamento automático no PFC ou PPC.`))return;
+function syncCustomBankField(){
+ const select=$('bank509BankSelect'),wrap=$('bank509CustomBankWrap'),input=$('bank509CustomBank');
+ if(!select||!wrap||!input)return;
+ const custom=select.value==='Outro banco';
+ wrap.hidden=!custom;
+ wrap.style.display=custom?'flex':'none';
+ input.disabled=!custom;
+ input.required=custom;
+ if(!custom){input.setCustomValidity('');input.value='';}
+}
+$('bank509BankSelect')?.addEventListener('change',syncCustomBankField);
+syncCustomBankField();
+$('bank509NewAccount')?.addEventListener('submit',async e=>{
+ e.preventDefault();
+ const f=e.currentTarget, form=new FormData(f);
+ const scope=String(form.get('scope'));
+ const selected=String(form.get('bank_name')||'').trim();
+ const customInput=$('bank509CustomBank');
+ const bank=selected==='Outro banco'?String(customInput?.value||'').trim():selected;
+ const label=String(form.get('account_label')||'').trim();
+ const opening=Number(form.get('opening_balance'));
+ const date=String(form.get('opening_date'));
+ if(bank.length<2||bank.length>80){
+  if(selected==='Outro banco'&&customInput){customInput.setCustomValidity('Informe um nome de banco entre 2 e 80 caracteres.');customInput.reportValidity();customInput.addEventListener('input',()=>customInput.setCustomValidity(''),{once:true});}
+  else status('Nome do banco inválido: utilize entre 2 e 80 caracteres.',true);
+  return;
+ }
+ if(!confirm(`Criar conta ${bank} (${scope==='family'?'familiar':'pessoal'}) com saldo inicial ${brl(opening)} em ${date}? O saldo inicial será histórico, não receita.`))return;
+await rpc('pfc509_create_account',{p_household:config.householdId,p_scope:scope,p_bank:bank,p_label:label,p_opening:opening,p_open_date:date},'Conta cadastrada com saldo inicial.');if(!$('bank509Status')?.classList.contains('bank509-error')){f.reset();syncCustomBankField();}});
+$('bank509NewMovement')?.addEventListener('submit',async e=>{e.preventDefault();ensureMovementFeedback();movementFeedbackActive=true;const f=e.currentTarget,d=new FormData(f);const amount=Number(d.get('amount'));if(!confirm(`${d.get('kind')==='credit'?'Creditar':'Debitar'} ${brl(amount)}? Não criará lançamento automático no PFC ou PPC.`))return;
 await rpc('pfc509_post_movement',{p_account:d.get('account_id'),p_date:d.get('movement_date'),p_kind:d.get('kind'),p_amount:amount,p_description:d.get('description'),p_category:d.get('category')||null},'Movimentação registrada e auditada.');});
 $('bank509TransferForm')?.addEventListener('submit',async e=>{e.preventDefault();const d=new FormData(e.currentTarget),amount=Number(d.get('amount'));if(d.get('from_account_id')===d.get('to_account_id')){status('Escolha contas diferentes.',true);return;}if(!confirm(`Transferir ${brl(amount)} entre as contas selecionadas? Não é receita ou despesa.`))return;
 await rpc('pfc509_transfer',{p_from:d.get('from_account_id'),p_to:d.get('to_account_id'),p_date:d.get('transferred_on'),p_amount:amount,p_note:d.get('note')||''},'PIX interno registrado nas duas contas.');});
