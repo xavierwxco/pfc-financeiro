@@ -38,9 +38,24 @@ function firstInvoiceDue(purchasedOn,closingDay,dueDay){
  if(dd<=close){[dy,dm]=shiftMonth(dy,dm,1);dd=safeDay(dy,dm,dueDay)}
  return [dy,dm];
 }
-function installmentDraft(purchaseId,householdId,total,count,purchasedOn,card){
- const cents=Math.round(Number(total)*100),base=Math.floor(cents/count),remainder=cents%count;
+// Nunca acrescentar parcelas a competencias que ja possuem historico de pagamento.
+// Uma fatura quitada ou parcialmente paga nao deve ser reaberta por nova compra.
+// O historico inclui estornos: alterar a composicao da fatura invalidaria alocacoes antigas.
+function firstAvailableInvoiceDue(purchasedOn,card,count,paidMonths){
  let [y,m]=firstInvoiceDue(purchasedOn,card.closing_day,card.due_day);
+ for(let tries=0;tries<600;tries++){
+  const conflicts=Array.from({length:count},(_,i)=>{
+   const [yy,mm]=shiftMonth(y,m,i);
+   return paidMonths.has(`${yy}-${two(mm+1)}`);
+  }).some(Boolean);
+  if(!conflicts)return [y,m];
+  [y,m]=shiftMonth(y,m,1);
+ }
+ throw Error('Nao foi possivel encontrar competencias livres para esta compra.');
+}
+function installmentDraft(purchaseId,householdId,total,count,purchasedOn,card,paidMonths=new Set()){
+ const cents=Math.round(Number(total)*100),base=Math.floor(cents/count),remainder=cents%count;
+ let [y,m]=firstAvailableInvoiceDue(purchasedOn,card,count,paidMonths);
  return Array.from({length:count},(_,i)=>{
   const [yy,mm]=shiftMonth(y,m,i);
   return {purchase_id:purchaseId,household_id:householdId,installment_number:i+1,amount:(base+(i<remainder?1:0))/100,invoice_due_on:iso(yy,mm,safeDay(yy,mm,card.due_day))};
@@ -301,8 +316,20 @@ async function addPurchase(){
   if(Math.round(total*100)<count)throw Error('O valor é pequeno demais para a quantidade de parcelas.');
   const data={household_id:C.householdId,card_id:card.id,created_by:currentUser.id,description:String(f.get('description')).trim(),category:f.get('category'),purchased_on:day,total_amount:total,installment_count:count,expense_scope:f.get('expense_scope')};
   if(!data.description)throw Error('Informe a descrição.');
+  // Consulta atualizada, independente do cache da tela. A existencia do pagamento,
+  // inclusive estornado, torna a competencia imutavel para novas parcelas.
+  const paymentHistory=await sb.from('invoice_payments').select('invoice_month').eq('household_id',C.householdId).eq('card_id',card.id);
+  if(paymentHistory.error)throw Error('Nao foi possivel consultar as faturas pagas: '+paymentHistory.error.message);
+  const paidMonths=new Set((paymentHistory.data||[]).map(p=>String(p.invoice_month).slice(0,7)));
+  const planned=installmentDraft(null,C.householdId,total,count,day,card,paidMonths);
+  const naturalDue=firstInvoiceDue(day,card.closing_day,card.due_day);
+  const naturalMonth=`${naturalDue[0]}-${two(naturalDue[1]+1)}`;
+  if(planned[0].invoice_due_on.slice(0,7)!==naturalMonth){
+   const destination=brDate(planned[0].invoice_due_on);
+   if(!confirm(`A fatura original ja possui historico de pagamento. A primeira parcela sera lancada na fatura de ${destination}, e as seguintes serao deslocadas para manter o parcelamento. Confirmar?`))return;
+  }
   const {data:purchase,error}=await sb.from('card_purchases').insert(data).select('id').single();if(error)throw error;
-  const rows=installmentDraft(purchase.id,C.householdId,total,count,day,card);
+  const rows=planned.map(row=>({...row,purchase_id:purchase.id}));
   const result=await sb.from('card_installments').insert(rows);
   if(result.error){
     const cleanup=await sb.from('card_purchases').delete().eq('id',purchase.id).eq('household_id',C.householdId);
