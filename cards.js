@@ -11,7 +11,7 @@ const iso=(y,m,d)=>`${y}-${two(m+1)}-${two(d)}`;
 const monthEnd=(y,m)=>new Date(y,m+1,0).getDate();
 const safeDay=(y,m,day)=>Math.min(day,monthEnd(y,m));
 const shiftMonth=(y,m,count)=>{const d=new Date(y,m+count,1);return [d.getFullYear(),d.getMonth()]};
-let cards=[], purchases=[], installments=[], invoicePayments=[], paymentReversals=[], currentUser=null;
+let cards=[], purchases=[], installments=[], invoicePayments=[], paymentReversals=[], invoiceAdjustments=[], adjustmentReversals=[], currentUser=null;
 // Limite usado = parcelas registradas ainda não quitadas (inclusive futuras).
 function usedCentsByCard(){
  const purchaseToCard=new Map(purchases.map(p=>[p.id,p.card_id]));
@@ -19,6 +19,7 @@ function usedCentsByCard(){
  const voidIds=new Set(paymentReversals.map(r=>r.invoice_payment_id));
  for(const i of installments){const cardId=purchaseToCard.get(i.purchase_id);if(cardId&&debts.has(cardId)) debts.set(cardId,debts.get(cardId)+Math.round(Number(i.amount)*100));}
  for(const p of invoicePayments){if(!voidIds.has(p.id)&&debts.has(p.card_id))debts.set(p.card_id,debts.get(p.card_id)-Math.round(Number(p.amount)*100));}
+ for(const adj of invoiceAdjustments){if(!adjustmentReversals.some(r=>r.adjustment_id===adj.id)&&debts.has(adj.card_id))debts.set(adj.card_id,debts.get(adj.card_id)-Math.round(Number(adj.amount)*100));}
  for(const [id,value] of debts)debts.set(id,Math.max(0,value));
  return debts;
 }
@@ -63,16 +64,24 @@ function installmentDraft(purchaseId,householdId,total,count,purchasedOn,card,pa
 }
 function setStatus(s){el('cardsStatus').textContent=s||''}
 function labelOwner(id){return C.members?.[id]||'Usuário'}
+function activeAdjustmentCents(cardId,month){
+ const reversed=new Set(adjustmentReversals.map(r=>r.adjustment_id));
+ return invoiceAdjustments.filter(a=>a.card_id===cardId&&String(a.invoice_month).slice(0,7)===month&&!reversed.has(a.id)).reduce((sum,a)=>sum+Math.round(Number(a.amount)*100),0);
+}
+function invoiceHasPaymentHistory(cardId,month){return invoicePayments.some(p=>p.card_id===cardId&&String(p.invoice_month).slice(0,7)===month);}
+
 async function fetchAll(){
  const results=await Promise.all([
   sb.from('credit_cards').select('id,label,owner_user_id,closing_day,due_day,credit_limit,active').eq('household_id',C.householdId).order('label'),
-  sb.from('card_purchases').select('id,card_id,description,category,purchased_on,total_amount,installment_count,expense_scope').eq('household_id',C.householdId).order('purchased_on',{ascending:false}),
+  sb.from('card_purchases').select('id,card_id,created_by,description,category,purchased_on,total_amount,installment_count,expense_scope,responsible_user_id').eq('household_id',C.householdId).order('purchased_on',{ascending:false}),
   sb.from('card_installments').select('id,purchase_id,installment_number,amount,invoice_due_on').eq('household_id',C.householdId).order('invoice_due_on'),
   sb.from('invoice_payments').select('id,card_id,invoice_month,amount,paid_on,paid_by,created_by').eq('household_id',C.householdId),
-  sb.from('invoice_payment_reversals').select('id,invoice_payment_id,reason,reversed_at,reversed_by').eq('household_id',C.householdId)
+  sb.from('invoice_payment_reversals').select('id,invoice_payment_id,reason,reversed_at,reversed_by').eq('household_id',C.householdId),
+  sb.from('invoice_adjustments').select('id,card_id,invoice_month,purchase_id,adjustment_type,description,amount,expense_scope,created_by,created_at').eq('household_id',C.householdId),
+  sb.from('invoice_adjustment_reversals').select('id,adjustment_id,reason,reversed_at,reversed_by').eq('household_id',C.householdId)
  ]);
  for(const r of results) if(r.error) throw r.error;
- [cards,purchases,installments,invoicePayments,paymentReversals]=results.map(r=>r.data||[]);
+ [cards,purchases,installments,invoicePayments,paymentReversals,invoiceAdjustments,adjustmentReversals]=results.map(r=>r.data||[]);
  render();
 }
 function render(){
@@ -119,10 +128,27 @@ function render(){
  el('cardPurchaseRows').innerHTML=cardIds.map(cardId=>{
   const group=groupedPurchases.get(cardId),card=cardMap.get(cardId);
   const subtotal=group.reduce((s,p)=>s+Math.round(Number(p.total_amount)*100),0)/100;
-  const header=`<tr class="purchase-group-row"><td colspan="6"><div class="purchase-group-head"><span class="purchase-group-icon" aria-hidden="true">▣</span><b>${escape(card?.label||'Cartão')}</b><span class="purchase-group-count">${group.length} ${group.length===1?'compra':'compras'}</span><span class="purchase-group-total">${fmtMoney(subtotal)}</span></div></td></tr>`;
-  const rows=group.map(p=>`<tr><td><strong class="pfc-purchase-name">${escape(p.description)}</strong></td><td>${escape(card?.label||'Cartão')}</td><td>${brDate(p.purchased_on)}</td><td><span class="pfc-installment-badge">${Number(p.installment_count)}x</span></td><td><span class="pfc-scope ${p.expense_scope==='common'?'is-common':'is-individual'}">${p.expense_scope==='common'?'Comum':'Individual'}</span></td><td class="right pfc-purchase-amount">${fmtMoney(p.total_amount)}</td></tr>`).join('');
+  const header=`<tr class="purchase-group-row"><td colspan="7"><div class="purchase-group-head"><span class="purchase-group-icon" aria-hidden="true">▣</span><b>${escape(card?.label||'Cartão')}</b><span class="purchase-group-count">${group.length} ${group.length===1?'compra':'compras'}</span><span class="purchase-group-total">${fmtMoney(subtotal)}</span></div></td></tr>`;
+  const rows=group.map(p=>{
+   const isAuthor=p.created_by===currentUser?.id;
+   const historyMonths=new Set(installments.filter(i=>i.purchase_id===p.id).map(i=>i.invoice_due_on.slice(0,7)));
+   const hasPaymentHistory=invoicePayments.some(ip=>ip.card_id===p.card_id&&historyMonths.has(String(ip.invoice_month).slice(0,7)));
+   const hasAdjustmentHistory=invoiceAdjustments.some(a=>a.card_id===p.card_id&&(historyMonths.has(String(a.invoice_month).slice(0,7))||a.purchase_id===p.id));
+   const action=!isAuthor
+    ? '<span style="font-size:.82rem;opacity:.7" title="Somente o autor pode editar ou excluir">Somente autor</span>'
+    : hasPaymentHistory||hasAdjustmentHistory
+      ? '<span title="Compra protegida por historico de pagamento ou ajuste" style="font-size:.82rem;opacity:.75">Protegida</span>'
+      : `<div style="display:flex;gap:6px;flex-wrap:wrap"><button type="button" class="outline-btn pfc-edit-purchase-btn" data-edit-purchase="${escape(p.id)}">Editar</button><button type="button" class="outline-btn pfc-delete-purchase-btn" data-delete-purchase="${escape(p.id)}">Excluir</button></div>`;
+   return `<tr><td><strong class="pfc-purchase-name">${escape(p.description)}</strong></td><td>${escape(card?.label||'Cartão')}</td><td>${brDate(p.purchased_on)}</td><td><span class="pfc-installment-badge">${Number(p.installment_count)}x</span></td><td><span class="pfc-scope ${p.expense_scope==='common'?'is-common':'is-individual'}">${p.expense_scope==='common'?'Comum':'Individual'}</span></td><td class="right pfc-purchase-amount">${fmtMoney(p.total_amount)}</td><td>${action}</td></tr>`;
+  }).join('');
   return header+rows;
- }).join('')||'<tr><td colspan="6">Nenhuma compra cadastrada.</td></tr>';
+ }).join('')||'<tr><td colspan="7">Nenhuma compra cadastrada.</td></tr>';
+ for(const btn of el('cardPurchaseRows').querySelectorAll('[data-delete-purchase]')){
+  btn.addEventListener('click',()=>deletePurchaseSafe(btn.dataset.deletePurchase,btn));
+ }
+ for(const btn of el('cardPurchaseRows').querySelectorAll('[data-edit-purchase]')){
+  btn.addEventListener('click',()=>editPurchaseSafe(btn.dataset.editPurchase));
+ }
  // A coluna "Parcelas" mostra 1/3, 2/3 etc. Não confundir com
  // a quantidade de compras/parcelas presentes naquela fatura.
  const purchaseMap=new Map(purchases.map(p=>[p.id,p]));const grouped=new Map();
@@ -145,7 +171,8 @@ function render(){
  const now=new Date(),today=iso(now.getFullYear(),now.getMonth(),now.getDate());
  const alerts=[];
  for(const [key,v] of invoiceEntries){
-  const pending=Math.round(v.amount*100)-Math.round((paidMap.get(key)?.amount||0)*100);
+  const [cardId,month]=key.split('|');
+  const pending=Math.round(v.amount*100)-activeAdjustmentCents(cardId,month)-Math.round((paidMap.get(key)?.amount||0)*100);
   if(pending<=0)continue;
   const days=Math.round((asDate(v.due)-asDate(today))/86400000);
   if(days<0)alerts.push({label:v.label,due:v.due,pending,days});
@@ -168,19 +195,25 @@ function render(){
  el('invoiceRows').innerHTML=invoiceEntries.map(([key,v])=>{
   const paid=paidMap.get(key),cardId=key.split('|')[0],month=key.split('|')[1];
   const paidCents=Math.round((paid?.amount||0)*100),totalCents=Math.round(v.amount*100);
-  const remainCents=Math.max(0,totalCents-paidCents);
+  const creditCents=activeAdjustmentCents(cardId,month);
+  const remainCents=Math.max(0,totalCents-creditCents-paidCents);
   const status=remainCents===0?'<span class="pfc-invoice-status paid">Quitada</span>':paidCents>0?'<span class="pfc-invoice-status partial">Parcialmente paga</span>':'<span class="pfc-invoice-status open">Em aberto</span>';
   const action=remainCents>0?`<button type="button" class="primary-btn pfc-pay-btn" data-pay-invoice="${escape(cardId+'|'+month)}">＋ Registrar pagamento</button>`:'';
+  const adjustAction=!invoiceHasPaymentHistory(cardId,month)&&remainCents>0?`<button type="button" class="outline-btn" data-add-adjustment="${escape(cardId+'|'+month)}">＋ Novo ajuste</button>`:'';
+  const adjustedRows=invoiceAdjustments.filter(a=>a.card_id===cardId&&String(a.invoice_month).slice(0,7)===month);
+  const adjustmentsHistory=adjustedRows.map(a=>{const rev=adjustmentReversals.find(r=>r.adjustment_id===a.id);const author=a.created_by===currentUser?.id;const kind={discount:'Desconto',refund:'Estorno / devolução',credit:'Crédito'}[a.adjustment_type]||a.adjustment_type;return `<div class="pfc-payment-line"><div><b>${escape(kind)}: ${fmtMoney(a.amount)}</b><small>${escape(a.description)} · ${a.expense_scope==='common'?'Comum':'Individual'}${rev?' · CANCELADO':''}</small>${rev?`<small>Motivo: ${escape(rev.reason)}</small>`:''}</div>${!rev&&author&&!invoiceHasPaymentHistory(cardId,month)?`<button type="button" class="outline-btn" data-reverse-adjustment="${escape(a.id)}">Cancelar ajuste</button>`:''}</div>`}).join('');
   const history=(paid?.rows||[]).map(pay=>{
    const reversal=reversedByPayment.get(pay.id);
    const permission=pay.created_by===currentUser?.id;
    return `<div class="pfc-payment-line"><div><b>${fmtMoney(pay.amount)}</b><small>${brDate(pay.paid_on)} · ${escape(labelOwner(pay.paid_by))}${reversal?' · ESTORNADO':''}</small>${reversal?`<small>Motivo: ${escape(reversal.reason)}</small>`:''}</div>${!reversal&&permission?`<button type="button" class="outline-btn pfc-reversal-btn" data-reverse-payment="${escape(pay.id)}">Estornar</button>`:''}</div>`;
   }).join('');
   const details=v.items.map(i=>`<div class="pfc-invoice-part"><span class="pfc-invoice-part-number">${i.number}/${i.count}</span><span class="pfc-invoice-part-name" title="${escape(i.description)}">${escape(i.description)}</span></div>`).join('');
-  return `<tr class="pfc-invoice-row"><td><strong class="pfc-invoice-card">${escape(v.label)}</strong></td><td>${brDate(v.due)}</td><td><div class="pfc-invoice-parts">${details}</div><small class="pfc-invoice-count">${v.items.length} ${v.items.length===1?'parcela':'parcelas'} nesta fatura</small></td><td class="right pfc-invoice-amount">${fmtMoney(v.amount)}</td><td><div class="pfc-invoice-action">${status}<span class="pfc-invoice-paid">Pago: <b>${fmtMoney(paidCents/100)}</b></span><span class="pfc-invoice-due">Pendente: <b>${fmtMoney(remainCents/100)}</b></span>${action}${history?`<details class="pfc-payment-history"><summary>Histórico de pagamentos (${(paid?.rows||[]).length})</summary>${history}</details>`:''}</div></td></tr>`;
+  return `<tr class="pfc-invoice-row"><td><strong class="pfc-invoice-card">${escape(v.label)}</strong></td><td>${brDate(v.due)}</td><td><div class="pfc-invoice-parts">${details}</div><small class="pfc-invoice-count">${v.items.length} ${v.items.length===1?'parcela':'parcelas'} nesta fatura</small></td><td class="right pfc-invoice-amount">${fmtMoney(v.amount)}</td><td><div class="pfc-invoice-action">${status}<span class="pfc-invoice-paid">Créditos ativos: <b>${fmtMoney(creditCents/100)}</b></span><span class="pfc-invoice-paid">Pago: <b>${fmtMoney(paidCents/100)}</b></span><span class="pfc-invoice-due">Pendente: <b>${fmtMoney(remainCents/100)}</b></span>${action}${adjustAction}${adjustmentsHistory?`<details class="pfc-payment-history"><summary>Histórico de ajustes (${adjustedRows.length})</summary>${adjustmentsHistory}</details>`:''}${history?`<details class="pfc-payment-history"><summary>Histórico de pagamentos (${(paid?.rows||[]).length})</summary>${history}</details>`:''}</div></td></tr>`;
  }).join('')||'<tr><td colspan="5">Nenhuma fatura prevista.</td></tr>';
  for(const btn of el('invoiceRows').querySelectorAll('[data-pay-invoice]')) btn.addEventListener('click',()=>payInvoice(btn.dataset.payInvoice));
  for(const btn of el('invoiceRows').querySelectorAll('[data-reverse-payment]')) btn.addEventListener('click',()=>reversePayment(btn.dataset.reversePayment));
+ for(const btn of el('invoiceRows').querySelectorAll('[data-add-adjustment]')) btn.addEventListener('click',()=>addInvoiceAdjustment(btn.dataset.addAdjustment));
+ for(const btn of el('invoiceRows').querySelectorAll('[data-reverse-adjustment]')) btn.addEventListener('click',()=>reverseInvoiceAdjustment(btn.dataset.reverseAdjustment));
 }
 
 function reversePayment(paymentId){
@@ -210,11 +243,12 @@ function payInvoice(key){
  const paidCents=invoicePayments.filter(p=>
    p.card_id===cardId && p.invoice_month.slice(0,7)===month && !reversedPaymentIds.has(p.id)
  ).reduce((s,p)=>s+Math.round(Number(p.amount)*100),0);
- const pendingCents=totalCents-paidCents;
+ const creditCents=activeAdjustmentCents(cardId,month);
+ const pendingCents=totalCents-paidCents-creditCents;
  if(!card||!invItems.length||pendingCents<=0){setStatus('Fatura quitada ou não encontrada.');return;}
  const owners=Object.entries(C.members).map(([id,name])=>`<option value="${escape(id)}">${escape(name)}</option>`).join('');
  const form=makeModal('Registrar pagamento da fatura',
-  `<p class="cards-help">Cartão: <b>${escape(card.label)}</b> · Mês: <b>${escape(month)}</b><br>Total: ${fmtMoney(totalCents/100)} · Já pago: ${fmtMoney(paidCents/100)} · <b>Falta: ${fmtMoney(pendingCents/100)}</b></p>`+
+  `<p class="cards-help">Cartão: <b>${escape(card.label)}</b> · Mês: <b>${escape(month)}</b><br>Total: ${fmtMoney(totalCents/100)} · Créditos: ${fmtMoney(creditCents/100)} · Já pago: ${fmtMoney(paidCents/100)} · <b>Falta: ${fmtMoney(pendingCents/100)}</b></p>`+
   label('Quem efetivamente pagou?',`<select name="paid_by">${owners}</select>`)+
   label('Data do pagamento',input('paid_on','date'))+
   label('Valor a pagar (R$)',input('amount','number',`min="0.01" max="${(pendingCents/100).toFixed(2)}" step="0.01" value="${(pendingCents/100).toFixed(2)}"`))+
@@ -230,6 +264,52 @@ function payInvoice(key){
    window.dispatchEvent(new Event('pfc:invoicePaid'));
   });
  form.elements.paid_on.value=new Date().toLocaleDateString('en-CA');
+}
+
+async function addInvoiceAdjustment(key){
+ const [cardId,month]=key.split('|');
+ const card=cards.find(c=>c.id===cardId);
+ if(!card||invoiceHasPaymentHistory(cardId,month)){setStatus('Fatura com histórico de pagamento: ajuste indisponível.');return;}
+ const eligible=installments.filter(i=>i.invoice_due_on.slice(0,7)===month).map(i=>purchases.find(p=>p.id===i.purchase_id&&p.card_id===cardId)).filter(Boolean);
+ const unique=[...new Map(eligible.map(p=>[p.id,p])).values()];
+ if(!unique.length){setStatus('Fatura sem compras.');return;}
+ const opts=unique.map(p=>`<option value="${escape(p.id)}" data-scope="${escape(p.expense_scope)}">${escape(p.description)} · ${p.expense_scope==='common'?'Comum':'Individual'}</option>`).join('');
+ const form=makeModal('Novo ajuste da fatura',
+  `<p class="cards-help">${escape(card.label)} · Fatura ${escape(month)} · O ajuste diminui o valor da fatura, não cria uma receita nem uma despesa duplicada. Somente faturas sem histórico de pagamento aceitam ajustes nesta versão.</p>`+
+  label('Tipo de ajuste',`<select name="adjustment_type"><option value="discount">Desconto</option><option value="refund">Estorno / devolução de compra</option><option value="credit">Crédito na fatura</option></select>`)+
+  label('Descrição',`<input name="description" required maxlength="200" placeholder="Ex.: Crédito de promoção">`)+
+  label('Valor do crédito (R$)',`<input name="amount" type="number" min="0.01" step="0.01" required>`)+
+  label('Classificação',`<select name="expense_scope"><option value="common">Comum (50/50)</option><option value="individual">Individual</option></select>`)+
+  `<div data-purchase-wrap hidden>${label('Compra devolvida',`<select name="purchase_id" disabled>${opts}</select>`)}</div>`+
+  '<p class="cards-help">Estornos de compra precisam identificar a compra original. O Supabase valida limite, autoria, fatura e classificação.</p>',
+  async f=>{
+   const type=String(f.get('adjustment_type'));
+   const scope=String(f.get('expense_scope'));
+   const description=String(f.get('description')||'').trim();
+   const amount=Number(f.get('amount'));
+   const purchaseId=type==='refund'?String(f.get('purchase_id')||''):null;
+   if(!description||!['discount','refund','credit'].includes(type)||!['common','individual'].includes(scope)||!Number.isFinite(amount)||amount<=0||Math.abs(amount*100-Math.round(amount*100))>0.00001)throw Error('Confira os dados do ajuste.');
+   if(type==='refund'&&!unique.some(p=>p.id===purchaseId&&p.expense_scope===scope))throw Error('Selecione uma compra da mesma classificação do estorno.');
+   if(!window.confirm(`Confirmar ${fmtMoney(amount)} de crédito na fatura ${month}?`))throw Error('Operação cancelada.');
+   const {error}=await sb.rpc('create_invoice_adjustment',{p_card_id:cardId,p_invoice_month:month+'-01',p_type:type,p_description:description,p_amount:amount,p_scope:scope,p_purchase_id:purchaseId});
+   if(error)throw error;
+  });
+ const type=form.elements.adjustment_type,wrap=form.querySelector('[data-purchase-wrap]'),purchase=form.elements.purchase_id,scope=form.elements.expense_scope;
+ const sync=()=>{const isRefund=type.value==='refund';wrap.hidden=!isRefund;purchase.disabled=!isRefund;purchase.required=isRefund;const matching=[...purchase.options].filter(o=>o.dataset.scope===scope.value);for(const opt of purchase.options)opt.hidden=isRefund&&opt.dataset.scope!==scope.value;if(isRefund&&matching.length)purchase.value=matching[0].value;};
+ type.addEventListener('change',sync);scope.addEventListener('change',sync);sync();
+}
+function reverseInvoiceAdjustment(id){
+ const adj=invoiceAdjustments.find(a=>a.id===id);
+ if(!adj||adj.created_by!==currentUser?.id||adjustmentReversals.some(r=>r.adjustment_id===id)){setStatus('Cancelamento não autorizado.');return;}
+ if(invoiceHasPaymentHistory(adj.card_id,String(adj.invoice_month).slice(0,7))){setStatus('Fatura com histórico de pagamento: cancelamento bloqueado.');return;}
+ makeModal('Cancelar ajuste de fatura',
+  `<p class="cards-help">${escape(adj.description)} · ${fmtMoney(adj.amount)}. O cancelamento será auditado e o histórico será preservado.</p>`+
+  label('Motivo obrigatório',`<textarea name="reason" rows="3" minlength="5" maxlength="500" required></textarea>`),
+  async f=>{
+   const reason=String(f.get('reason')||'').trim();if(reason.length<5)throw Error('O motivo deve ter pelo menos 5 caracteres.');
+   if(!window.confirm('Confirma o cancelamento auditado deste ajuste?'))throw Error('Operação cancelada.');
+   const {error}=await sb.rpc('reverse_invoice_adjustment',{p_adjustment_id:id,p_reason:reason});if(error)throw error;
+  });
 }
 
 function makeModal(title,fields,onSubmit){
@@ -274,6 +354,77 @@ function editCard(id){
   });
  return form;
 }
+async function editPurchaseSafe(id){
+ const purchase=purchases.find(p=>p.id===id);
+ if(!purchase||purchase.created_by!==currentUser?.id){setStatus('Somente o autor pode editar a compra.');return;}
+ const card=cards.find(c=>c.id===purchase.card_id);
+ if(!card){setStatus('Cartão da compra não encontrado.');return;}
+ let cats;
+ try{cats=await loadExpenseCategories();}catch(e){setStatus(e.message);return;}
+ if(!cats.includes(purchase.category))cats.unshift(purchase.category);
+ const categories=cats.map(n=>`<option value="${escape(n)}" ${n===purchase.category?'selected':''}>${escape(n)}</option>`).join('');
+ const owners=Object.entries(C.members||{}).map(([uid,name])=>`<option value="${escape(uid)}" ${uid===(purchase.responsible_user_id||currentUser.id)?'selected':''}>${escape(name)}</option>`).join('');
+ const form=makeModal('Editar compra do cartão',
+  `<p class="cards-help"><b>${escape(card.label)}</b> · Somente compras sem histórico financeiro podem ser editadas. As parcelas serão recalculadas e as datas poderão mudar.</p>`+
+  label('Descrição',`<input name="description" type="text" maxlength="160" required value="${escape(purchase.description)}">`)+
+  label('Categoria',`<select name="category" required>${categories}</select>`)+
+  label('Data da compra',`<input name="purchased_on" type="date" required value="${escape(purchase.purchased_on)}">`)+
+  label('Valor total (R$)',`<input name="total_amount" type="number" min="0.01" step="0.01" required value="${Number(purchase.total_amount).toFixed(2)}">`)+
+  label('Quantidade de parcelas',`<input name="installment_count" type="number" min="1" max="60" required value="${Number(purchase.installment_count)}">`)+
+  label('Classificação',`<select name="expense_scope"><option value="common" ${purchase.expense_scope==='common'?'selected':''}>Despesa comum (50/50)</option><option value="individual" ${purchase.expense_scope==='individual'?'selected':''}>Despesa individual</option></select>`)+
+  `<div data-responsible-wrap hidden>${label('Responsável pela despesa individual',`<select name="responsible_user_id" disabled required>${owners}</select>`)}</div>`+
+  '<p class="cards-help">Pagamentos ou ajustes registrados, inclusive cancelados, impedem a edição. As permissões são verificadas novamente pelo Supabase.</p>',
+  async f=>{
+   const description=String(f.get('description')||'').trim();
+   const category=String(f.get('category')||'');
+   const date=String(f.get('purchased_on')||'');
+   const amount=Number(f.get('total_amount'));
+   const count=Number(f.get('installment_count'));
+   const scope=String(f.get('expense_scope'));
+   const responsible=scope==='individual'?f.get('responsible_user_id'):null;
+   if(!description||description.length>160||!/^\d{4}-\d{2}-\d{2}$/.test(date)||!Number.isFinite(amount)||amount<=0||Math.round(amount*100)<count||Math.abs(Math.round(amount*100)-amount*100)>0.00001||!Number.isInteger(count)||count<1||count>60)throw Error('Confira os dados da compra e do parcelamento.');
+   if(scope!=='common'&&scope!=='individual')throw Error('Classificação inválida.');
+   if(scope==='individual'&&(!responsible||!Object.prototype.hasOwnProperty.call(C.members||{},responsible)))throw Error('Selecione o responsável pela despesa individual.');
+   if(!(await loadExpenseCategories()).includes(category))throw Error('Categoria inativa ou indisponível.');
+   const changes=description!==purchase.description||category!==purchase.category||date!==purchase.purchased_on||amount!==Number(purchase.total_amount)||count!==Number(purchase.installment_count)||scope!==purchase.expense_scope||responsible!==(purchase.responsible_user_id||null);
+   if(!changes)throw Error('Nenhuma alteração identificada.');
+   if(!window.confirm('Confirmar edição desta compra? Todas as parcelas serão recalculadas e os vencimentos poderão mudar. A operação é bloqueada se houver histórico financeiro.'))throw Error('Edição cancelada.');
+   const {data,error}=await sb.rpc('edit_card_purchase_safe',{
+    p_purchase_id:purchase.id,p_description:description,p_category:category,
+    p_purchased_on:date,p_total_amount:amount,p_installment_count:count,
+    p_expense_scope:scope,p_responsible_user_id:responsible
+   });
+   if(error)throw Error(error.message);
+   if(data!==true)throw Error('O Supabase não confirmou a edição.');
+  });
+ const scopeField=form.elements.expense_scope;
+ const wrap=form.querySelector('[data-responsible-wrap]');
+ const responsibleField=form.elements.responsible_user_id;
+ const sync=()=>{const individual=scopeField.value==='individual';wrap.hidden=!individual;responsibleField.disabled=!individual;responsibleField.required=individual;};
+ scopeField.addEventListener('change',sync);sync();
+ return form;
+}
+
+async function deletePurchaseSafe(id,button){
+ const purchase=purchases.find(p=>p.id===id);
+ if(!purchase||purchase.created_by!==currentUser?.id){setStatus('Somente o autor pode excluir a compra.');return;}
+ const card=cards.find(c=>c.id===purchase.card_id);
+ const description=`${purchase.description} (${fmtMoney(purchase.total_amount)})`;
+ const confirmed=window.confirm(`Excluir definitivamente a compra "${description}" do cartão "${card?.label||'Cartão'}" e todas as suas parcelas?\n\nA exclusão só é permitida sem histórico de pagamentos ou ajustes e não pode ser desfeita.`);
+ if(!confirmed)return;
+ button.disabled=true;
+ try{
+  const {data,error}=await sb.rpc('delete_card_purchase_safe',{p_purchase_id:id});
+  if(error)throw Error(error.message);
+  if(data!==true)throw Error('O Supabase não confirmou a exclusão.');
+  await fetchAll();
+  setStatus('Compra e parcelas excluídas com sucesso.');
+ }catch(e){
+  setStatus('Não foi possível excluir a compra: '+e.message);
+  if(button.isConnected)button.disabled=false;
+ }
+}
+
 async function deleteUnusedCard(id){
  const card=cards.find(c=>c.id===id);
  if(!card)return;
@@ -306,7 +457,9 @@ async function addPurchase(){
  if(!categories.length){setStatus('Não há categorias de despesas ativas. Xavier pode cadastrá-las em Categorias.');return;}
  const opts=available.map(c=>`<option value="${escape(c.id)}">${escape(c.label)}</option>`).join('');
  const catOptions=categories.map(n=>`<option value="${escape(n)}">${escape(n)}</option>`).join('');
- const form=makeModal('Registrar compra no cartão',label('Cartão',`<select name="card_id">${opts}</select>`)+label('Descrição',input('description','text','maxlength="160" placeholder="Ex.: Mercado"'))+label('Categoria',`<select name="category" required>${catOptions}</select><span class="pfc-cat-hint">Categorias de despesas ativas do PFC. <button type="button" class="pfc-card-cat-manage" data-manage-categories>Gerenciar categorias</button></span>`)+label('Data da compra',input('purchased_on','date'))+label('Valor total',input('total_amount','number','min="0.01" step="0.01"'))+label('Quantidade de parcelas',input('installment_count','number','min="1" max="60" value="1"'))+label('Classificação',`<select name="expense_scope"><option value="common">Despesa comum (50/50)</option><option value="individual">Despesa individual</option></select>`),async f=>{
+ const responsibleOptions=Object.entries(C.members||{}).map(([uid,name])=>`<option value="${escape(uid)}" ${uid===currentUser.id?'selected':''}>${escape(name)}</option>`).join('');
+ if(!responsibleOptions){setStatus('Nao foi possivel carregar os membros da familia.');return;}
+ const form=makeModal('Registrar compra no cartão',label('Cartão',`<select name="card_id">${opts}</select>`)+label('Descrição',input('description','text','maxlength="160" placeholder="Ex.: Mercado"'))+label('Categoria',`<select name="category" required>${catOptions}</select><span class="pfc-cat-hint">Categorias de despesas ativas do PFC. <button type="button" class="pfc-card-cat-manage" data-manage-categories>Gerenciar categorias</button></span>`)+label('Data da compra',input('purchased_on','date'))+label('Valor total',input('total_amount','number','min="0.01" step="0.01"'))+label('Quantidade de parcelas',input('installment_count','number','min="1" max="60" value="1"'))+label('Classificação',`<select name="expense_scope"><option value="common">Despesa comum (50/50)</option><option value="individual">Despesa individual</option></select>`)+`<div data-responsible-wrap hidden>`+label('Responsável pela despesa individual',`<select name="responsible_user_id" disabled required>${responsibleOptions}</select><small>Quem é responsável pela compra, mesmo que outra pessoa pague a fatura.</small>`)+`</div>`,async f=>{
   const card=available.find(c=>c.id===f.get('card_id'));if(!card)throw Error('Cartão inválido.');
   // Reconsulta para não gravar categoria removida ou desativada durante o formulário.
   const validCategories=await loadExpenseCategories();
@@ -314,19 +467,26 @@ async function addPurchase(){
   const total=Number(f.get('total_amount')),count=Number(f.get('installment_count')),day=f.get('purchased_on');
   if(!day||!Number.isInteger(count)||count<1||count>60||!Number.isFinite(total)||total<=0)throw Error('Confira a data, o valor e as parcelas.');
   if(Math.round(total*100)<count)throw Error('O valor é pequeno demais para a quantidade de parcelas.');
-  const data={household_id:C.householdId,card_id:card.id,created_by:currentUser.id,description:String(f.get('description')).trim(),category:f.get('category'),purchased_on:day,total_amount:total,installment_count:count,expense_scope:f.get('expense_scope')};
+  const scope=f.get('expense_scope');
+  const responsible=scope==='individual'?f.get('responsible_user_id'):null;
+  if(scope!=='common'&&scope!=='individual')throw Error('Classificacao invalida.');
+  if(scope==='individual'&&(!responsible||!Object.prototype.hasOwnProperty.call(C.members||{},responsible)))throw Error('Selecione um responsavel da familia para a despesa individual.');
+  const data={household_id:C.householdId,card_id:card.id,created_by:currentUser.id,responsible_user_id:responsible,description:String(f.get('description')).trim(),category:f.get('category'),purchased_on:day,total_amount:total,installment_count:count,expense_scope:scope};
   if(!data.description)throw Error('Informe a descrição.');
   // Consulta atualizada, independente do cache da tela. A existencia do pagamento,
   // inclusive estornado, torna a competencia imutavel para novas parcelas.
-  const paymentHistory=await sb.from('invoice_payments').select('invoice_month').eq('household_id',C.householdId).eq('card_id',card.id);
-  if(paymentHistory.error)throw Error('Nao foi possivel consultar as faturas pagas: '+paymentHistory.error.message);
-  const paidMonths=new Set((paymentHistory.data||[]).map(p=>String(p.invoice_month).slice(0,7)));
+   const [paymentHistory,adjustmentHistory]=await Promise.all([
+    sb.from('invoice_payments').select('invoice_month').eq('household_id',C.householdId).eq('card_id',card.id),
+    sb.from('invoice_adjustments').select('invoice_month').eq('household_id',C.householdId).eq('card_id',card.id)
+   ]);
+   if(paymentHistory.error||adjustmentHistory.error)throw Error('Nao foi possivel consultar o historico das faturas: '+(paymentHistory.error||adjustmentHistory.error).message);
+  const paidMonths=new Set([...(paymentHistory.data||[]),...(adjustmentHistory.data||[])].map(p=>String(p.invoice_month).slice(0,7)));
   const planned=installmentDraft(null,C.householdId,total,count,day,card,paidMonths);
   const naturalDue=firstInvoiceDue(day,card.closing_day,card.due_day);
   const naturalMonth=`${naturalDue[0]}-${two(naturalDue[1]+1)}`;
   if(planned[0].invoice_due_on.slice(0,7)!==naturalMonth){
    const destination=brDate(planned[0].invoice_due_on);
-   if(!confirm(`A fatura original ja possui historico de pagamento. A primeira parcela sera lancada na fatura de ${destination}, e as seguintes serao deslocadas para manter o parcelamento. Confirmar?`))return;
+   if(!confirm(`A fatura original ja possui historico financeiro. A primeira parcela sera lancada na fatura de ${destination}, e as seguintes serao deslocadas para manter o parcelamento. Confirmar?`))return;
   }
   const {data:purchase,error}=await sb.from('card_purchases').insert(data).select('id').single();if(error)throw error;
   const rows=planned.map(row=>({...row,purchase_id:purchase.id}));
@@ -336,6 +496,11 @@ async function addPurchase(){
     throw Error('Falha ao criar parcelas. '+result.error.message+(cleanup.error?' A compra pode ter ficado sem parcelas; confira no Supabase.':''));
   }
  });
+ const scopeSelect=form.elements.expense_scope;
+ const responsibleWrap=form.querySelector('[data-responsible-wrap]');
+ const responsibleSelect=form.elements.responsible_user_id;
+ const syncResponsible=()=>{const isIndividual=scopeSelect.value==='individual';responsibleWrap.hidden=!isIndividual;responsibleSelect.disabled=!isIndividual;responsibleSelect.required=isIndividual;};
+ scopeSelect.addEventListener('change',syncResponsible);syncResponsible();
  const manage=form.querySelector('[data-manage-categories]');
  if(manage)manage.addEventListener('click',()=>{form.closest('.card-modal-bg')?.remove();document.querySelector('[data-view="categories"]')?.click();});
  form.elements.purchased_on.value=new Date().toLocaleDateString('en-CA');return form;
