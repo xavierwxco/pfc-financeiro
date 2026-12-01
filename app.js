@@ -239,16 +239,43 @@ function updateCharts(){
     const detail=shouldGroup&&n==='Outras categorias'?`<small class="pfc-cat-meta">${extra.length} categorias agrupadas</small>`:'';
     return `<div class="pfc-cat-legend-item${i<3?' pfc-cat-top':''}"><i class="dot" style="background:${colorByName[n]}"></i>${rank}<span class="pfc-cat-name">${esc(n)}${detail}</span><span class="pfc-cat-value">${brl(v)}</span><b>${percentage}%</b></div>`;
   }).join('')||'<div>Sem despesas registradas</div>';
-  if(!charts.flow&&$('flowChart'))charts.flow=new Chart($('flowChart'),{
-    type:'bar',data:{labels:selectedMonth==='all'?months:[months[Number(selectedMonth)-1]],datasets:[
-      {label:'Receitas',data:selectedMonth==='all'?inc:[inc[Number(selectedMonth)-1]],backgroundColor:'#5b83d6'},
-      {label:'Despesas',data:selectedMonth==='all'?out:[out[Number(selectedMonth)-1]],backgroundColor:'#e6a0a5'}]},
-    options:{responsive:true,maintainAspectRatio:false}
-  });
-  else if(charts.flow){
-    charts.flow.data.labels=selectedMonth==='all'?months:[months[Number(selectedMonth)-1]];
-    charts.flow.data.datasets[0].data=selectedMonth==='all'?inc:[inc[Number(selectedMonth)-1]];
-    charts.flow.data.datasets[1].data=selectedMonth==='all'?out:[out[Number(selectedMonth)-1]];
+  // PFC 5.0.15: comparativo mensal horizontal compacto; evolucao anual mantida.
+  const monthlyFlow=selectedMonth!=='all';
+  const monthLabel=new Intl.DateTimeFormat('pt-BR',{month:'long',year:'numeric'}).format(new Date(selectedYearValue,Number(selectedMonth==='all'?'01':selectedMonth)-1,1));
+  if($('pfcFlowTitle'))$('pfcFlowTitle').textContent=monthlyFlow?'Resumo financeiro de '+monthLabel:'Fluxo financeiro';
+  if($('pfcFlowSubtitle'))$('pfcFlowSubtitle').textContent=monthlyFlow?'Comparativo de receitas e despesas do mês':'Receitas e despesas ao longo do ano';
+  const chartPanel=$('flowChart')?.closest('.chart-panel');
+  const chartWrap=$('flowChart')?.closest('.chart-wrap');
+  if(chartPanel){const legend=chartPanel.querySelector('.panel-head .legend');if(legend)legend.style.display=monthlyFlow?'none':'';}
+  if(chartWrap)chartWrap.style.height=monthlyFlow?'205px':'';
+  const monthIndex=Number(selectedMonth)-1;
+  const monthIncome=monthlyFlow?inc[monthIndex]:0;
+  const monthExpense=monthlyFlow?out[monthIndex]:0;
+  const monthlyOptions={
+    responsive:true,maintainAspectRatio:false,indexAxis:'y',
+    layout:{padding:{left:6,right:16,top:8,bottom:8}},
+    plugins:{legend:{display:false},tooltip:{callbacks:{label:ctx=>brl(ctx.parsed.x)}}},
+    scales:{x:{beginAtZero:true,ticks:{callback:value=>brl(value)},grid:{color:'rgba(100,116,139,.13)'}},y:{grid:{display:false}}}
+  };
+  const annualOptions={responsive:true,maintainAspectRatio:false};
+  if(charts.flow && charts.flowMonthly!==monthlyFlow){charts.flow.destroy();charts.flow=null;}
+  if(!charts.flow&&$('flowChart')){
+    charts.flow=new Chart($('flowChart'),monthlyFlow?{
+      type:'bar',data:{labels:['Receitas','Despesas'],datasets:[{
+        label:'Valor',data:[monthIncome,monthExpense],
+        backgroundColor:['#5b83d6','#e6a0a5'],borderRadius:6,
+        barThickness:26,maxBarThickness:26
+      }]},options:monthlyOptions
+    }:{
+      type:'bar',data:{labels:months,datasets:[
+        {label:'Receitas',data:inc,backgroundColor:'#5b83d6',maxBarThickness:30},
+        {label:'Despesas',data:out,backgroundColor:'#e6a0a5',maxBarThickness:30}]},
+      options:annualOptions
+    });
+    charts.flowMonthly=monthlyFlow;
+  }else if(charts.flow){
+    if(monthlyFlow){charts.flow.data.datasets[0].data=[monthIncome,monthExpense];}
+    else{charts.flow.data.datasets[0].data=inc;charts.flow.data.datasets[1].data=out;}
     charts.flow.update();
   }
   if(!charts.cat&&$('categoryChart'))charts.cat=new Chart($('categoryChart'),{
