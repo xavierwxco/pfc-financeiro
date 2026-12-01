@@ -22,7 +22,26 @@ const sb=window.supabase.createClient(C.supabaseUrl,C.supabaseKey),$=id=>documen
 window.PFC_SB=sb;
 let user=null, memberMap={}, tx=[], transfers=[], charts={}, currentMemberName='';
 const currentMonth=String(new Date().getMonth()+1).padStart(2,'0');
-const periodSelections={dashboard:'all',transactions:currentMonth,extract:currentMonth};
+// Dashboard inicia no mes e ano locais a cada abertura/atualizacao do aplicativo.
+const periodSelections={dashboard:currentMonth,transactions:currentMonth,extract:currentMonth};
+const periodYears={dashboard:new Date().getFullYear(),transactions:new Date().getFullYear(),extract:new Date().getFullYear()};
+function selectedYear(){return periodYears[activeView]||new Date().getFullYear();}
+function currentPeriod(){return {month:periodSelections[activeView]||currentMonth,year:selectedYear()};}
+window.PFC_DASHBOARD_PERIOD=()=>({month:periodSelections.dashboard,year:periodYears.dashboard});
+function dashboardPeriodLabel(){
+ const {month,year}=currentPeriod();
+ if(activeView!=='dashboard')return;
+ const title=$('pfcDashboardPeriodLabel');
+ if(title){const label=month==='all'?'Ano inteiro':new Date(year,Number(month)-1,1).toLocaleDateString('pt-BR',{month:'long'});title.textContent=`Período selecionado: ${label} de ${year}`;}
+}
+function resetDashboardMonthAtNewDay(){
+ const date=new Date();const currentKey=`${date.getFullYear()}-${String(date.getMonth()+1).padStart(2,'0')}`;
+ if(resetDashboardMonthAtNewDay.lastKey&&resetDashboardMonthAtNewDay.lastKey!==currentKey){
+  periodYears.dashboard=date.getFullYear();periodSelections.dashboard=String(date.getMonth()+1).padStart(2,'0');
+  if(activeView==='dashboard'){if($('monthFilter'))$('monthFilter').value=periodSelections.dashboard;if($('dashboardYearFilter'))$('dashboardYearFilter').value=String(periodYears.dashboard);render();void refreshOpenCardInvoices();window.dispatchEvent(new Event('pfc:dashboardPeriodChanged'));}
+ }
+ resetDashboardMonthAtNewDay.lastKey=currentKey;
+}
 let activeView='dashboard';
 const brl=n=>new Intl.NumberFormat('pt-BR',{style:'currency',currency:'BRL'}).format(Number(n||0));
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -61,16 +80,17 @@ async function load(){
 }
 async function save(t){const payerId=Object.entries(C.members).find(([,name])=>name===t.owner)?.[0];if(!payerId)throw new Error('Responsável não reconhecido.');const payload={household_id:C.householdId,created_by:user.id,person_user_id:payerId,description:t.description,category:t.category,transaction_date:t.date,type:t.type,amount:t.amount,expense_scope:t.type==='expense'?t.expenseScope:'individual',payment_method:'Conta corrente'};const {error}=await sb.from('transactions').insert(payload);if(error)throw error;await load();}
 function tableRow(t,mode){let base=`<td><div class="desc-cell"><span class="transaction-icon">◇</span>${esc(t.description)}</div></td>`;let value=`<td class="right ${t.type==='income'?'amount-in':'amount-out'}">${t.type==='income'?'+':'−'} ${brl(t.amount)}</td>`;if(mode==='recent')return `<tr>${base}<td>${esc(t.category)}</td><td>${fmt(t.date)}</td><td>${esc(t.owner)}</td>${value}</tr>`;if(mode==='extract')return `<tr><td>${fmt(t.date)}</td>${base}<td>${esc(t.category)}</td><td>${esc(t.account)}</td>${value}</tr>`;return `<tr>${base}<td>${esc(t.type==='income'?'Receita':'Despesa')}</td><td>${esc(t.category)}</td><td>${fmt(t.date)}</td><td>${esc(t.owner)}</td>${value}</tr>`;}
-function visibleTransactions(){const m=$('monthFilter').value;return m==='all'?tx:tx.filter(t=>t.date.slice(5,7)===m&&t.date.slice(0,4)===String(new Date().getFullYear()));}
+function visibleTransactions(){const {month,year}=currentPeriod();if(activeView!=='dashboard'&&month==='all')return tx;return tx.filter(t=>t.date.slice(0,4)===String(year)&&(month==='all'||t.date.slice(5,7)===month));}
  function render(){const visible=visibleTransactions();const sorted=[...visible].sort((a,b)=>b.date.localeCompare(a.date));$('recentRows').innerHTML=sorted.slice(0,5).map(t=>tableRow(t,'recent')).join('')||'<tr><td colspan="5">Nenhum lançamento cadastrado.</td></tr>';$('allRows').innerHTML=sorted.map(t=>tableRow(t,'all')).join('')||'<tr><td colspan="6">Nenhum lançamento cadastrado.</td></tr>';$('extractRows').innerHTML=sorted.map(t=>tableRow(t,'extract')).join('')||'<tr><td colspan="5">Nenhum lançamento cadastrado.</td></tr>';
- const inc=visible.filter(t=>t.type==='income').reduce((s,t)=>s+t.amount,0),out=visible.filter(t=>t.type==='expense').reduce((s,t)=>s+t.amount,0);$('incomeTotal').textContent=brl(inc);$('expenseTotal').textContent=brl(out);$('balanceTotal').textContent=brl(inc-out);/* Faturas em aberto são atualizadas separadamente, por consulta de leitura. */renderSettlement();updateCharts();window.dispatchEvent(new Event('pfc:reportsUpdated'));}
+ const inc=visible.filter(t=>t.type==='income').reduce((s,t)=>s+t.amount,0),out=visible.filter(t=>t.type==='expense').reduce((s,t)=>s+t.amount,0);$('incomeTotal').textContent=brl(inc);$('expenseTotal').textContent=brl(out);$('balanceTotal').textContent=brl(inc-out);/* Faturas em aberto sao atualizadas separadamente por SELECT. */dashboardPeriodLabel();renderSettlement();updateCharts();window.dispatchEvent(new Event('pfc:reportsUpdated'));}
 // PFC v4.6.1: total pendente de todas as faturas (inclusive futuras).
 // A mesma chave cartão + mês do vencimento utilizada por cards.js.
 // Apenas SELECTs: nenhuma operação de pagamento ou alteração de dados.
-function summarizeOpenCardInvoices(cardRows,purchaseRows,installmentRows,paymentRows,reversalRows){
+function summarizeOpenCardInvoices(cardRows,purchaseRows,installmentRows,paymentRows,reversalRows,adjustmentRows,adjustmentReversalRows){
  const cardsById=new Map(cardRows.map(c=>[c.id,c]));
  const purchasesById=new Map(purchaseRows.map(p=>[p.id,p]));
  const reversed=new Set(reversalRows.map(r=>r.invoice_payment_id));
+  const reversedAdjustments=new Set(adjustmentReversalRows.map(r=>r.adjustment_id));
  const groups=new Map();
  for(const item of installmentRows){
   const purchase=purchasesById.get(item.purchase_id);
@@ -86,7 +106,12 @@ function summarizeOpenCardInvoices(cardRows,purchaseRows,installmentRows,payment
   const entry=groups.get(payment.card_id+'|'+payment.invoice_month.slice(0,7));
   if(entry)entry.paidCents+=Math.round(Number(payment.amount||0)*100);
  }
- const open=[...groups.values()].map(g=>({...g,pendingCents:Math.max(0,g.totalCents-g.paidCents)}))
+  for(const adjustment of adjustmentRows){
+   if(reversedAdjustments.has(adjustment.id)||!adjustment.invoice_month)continue;
+   const entry=groups.get(adjustment.card_id+'|'+String(adjustment.invoice_month).slice(0,7));
+   if(entry)entry.adjustmentCents=(entry.adjustmentCents||0)+Math.round(Number(adjustment.amount||0)*100);
+  }
+  const open=[...groups.values()].map(g=>({...g,pendingCents:Math.max(0,g.totalCents-g.paidCents-(g.adjustmentCents||0))}))
   .filter(g=>g.pendingCents>0).sort((a,b)=>a.due.localeCompare(b.due)||a.card.localeCompare(b.card,'pt-BR'));
  return {open,totalCents:open.reduce((sum,g)=>sum+g.pendingCents,0)};
 }
@@ -104,16 +129,22 @@ async function refreshOpenCardInvoices(){
    sb.from('card_purchases').select('id,card_id').eq('household_id',C.householdId),
    sb.from('card_installments').select('purchase_id,amount,invoice_due_on').eq('household_id',C.householdId),
    sb.from('invoice_payments').select('id,card_id,invoice_month,amount').eq('household_id',C.householdId),
-   sb.from('invoice_payment_reversals').select('invoice_payment_id').eq('household_id',C.householdId)
+   sb.from('invoice_payment_reversals').select('invoice_payment_id').eq('household_id',C.householdId),
+    sb.from('invoice_adjustments').select('id,card_id,invoice_month,amount').eq('household_id',C.householdId),
+    sb.from('invoice_adjustment_reversals').select('adjustment_id').eq('household_id',C.householdId)
   ]);
   for(const result of results)if(result.error)throw result.error;
   if(sequence!==invoiceRefreshSequence||!user)return;
   const summary=summarizeOpenCardInvoices(...results.map(r=>r.data||[]));
-  valueEl.textContent=brl(summary.totalCents/100);
-  if(note)note.textContent=summary.open.length===0?'Nenhuma fatura pendente':
-   `${summary.open.length} ${summary.open.length===1?'fatura pendente':'faturas pendentes'} · inclui futuras`;
-  if(cardTile){cardTile.title=summary.open.length?
-    'Clique para ver em Cartões e faturas\n'+summary.open.map(g=>`${g.card} (${g.month}): ${brl(g.pendingCents/100)}`).join('\n'):
+  const year=periodYears.dashboard;
+  const month=periodSelections.dashboard;
+  const visibleOpen=summary.open.filter(g=>g.month.slice(0,4)===String(year)&&(month==='all'||g.month.slice(5,7)===month));
+  const visibleCents=visibleOpen.reduce((sum,g)=>sum+g.pendingCents,0);
+  valueEl.textContent=brl(visibleCents/100);
+  if(note)note.textContent=visibleOpen.length===0?'Nenhuma fatura pendente neste período':
+   `${visibleOpen.length} ${visibleOpen.length===1?'fatura pendente':'faturas pendentes'} · período selecionado`;
+  if(cardTile){cardTile.title=visibleOpen.length?
+    'Clique para ver em Cartões e faturas\n'+visibleOpen.map(g=>`${g.card} (${g.month}): ${brl(g.pendingCents/100)}`).join('\n'):
     'Clique para abrir Cartões e faturas';}
  }catch(error){
   if(sequence!==invoiceRefreshSequence||!user)return;
@@ -164,7 +195,8 @@ function updateCharts(){
   const fallbackColors=['#c65d34','#316aa8','#45965f','#aa7243','#8260af',
     '#bd4a65','#1b8d97','#857c38','#7d6696','#ab6669'];
   const normalizeCategory=n=>String(n||'Outros').trim().toLocaleLowerCase('pt-BR');
-  tx.filter(t=>t.date.slice(0,4)===String(new Date().getFullYear())).forEach(t=>{
+  const {month:selectedMonth,year:selectedYearValue}=currentPeriod();
+  tx.filter(t=>t.date.slice(0,4)===String(selectedYearValue)&&(selectedMonth==='all'||t.date.slice(5,7)===selectedMonth)).forEach(t=>{
     const d=new Date(t.date+'T12:00:00');
     if(t.type==='income')inc[d.getMonth()]+=t.amount;
     else{
@@ -208,14 +240,15 @@ function updateCharts(){
     return `<div class="pfc-cat-legend-item${i<3?' pfc-cat-top':''}"><i class="dot" style="background:${colorByName[n]}"></i>${rank}<span class="pfc-cat-name">${esc(n)}${detail}</span><span class="pfc-cat-value">${brl(v)}</span><b>${percentage}%</b></div>`;
   }).join('')||'<div>Sem despesas registradas</div>';
   if(!charts.flow&&$('flowChart'))charts.flow=new Chart($('flowChart'),{
-    type:'bar',data:{labels:months,datasets:[
-      {label:'Receitas',data:inc,backgroundColor:'#5b83d6'},
-      {label:'Despesas',data:out,backgroundColor:'#e6a0a5'}]},
+    type:'bar',data:{labels:selectedMonth==='all'?months:[months[Number(selectedMonth)-1]],datasets:[
+      {label:'Receitas',data:selectedMonth==='all'?inc:[inc[Number(selectedMonth)-1]],backgroundColor:'#5b83d6'},
+      {label:'Despesas',data:selectedMonth==='all'?out:[out[Number(selectedMonth)-1]],backgroundColor:'#e6a0a5'}]},
     options:{responsive:true,maintainAspectRatio:false}
   });
   else if(charts.flow){
-    charts.flow.data.datasets[0].data=inc;
-    charts.flow.data.datasets[1].data=out;
+    charts.flow.data.labels=selectedMonth==='all'?months:[months[Number(selectedMonth)-1]];
+    charts.flow.data.datasets[0].data=selectedMonth==='all'?inc:[inc[Number(selectedMonth)-1]];
+    charts.flow.data.datasets[1].data=selectedMonth==='all'?out:[out[Number(selectedMonth)-1]];
     charts.flow.update();
   }
   if(!charts.cat&&$('categoryChart'))charts.cat=new Chart($('categoryChart'),{
@@ -327,8 +360,9 @@ async function refreshRecurringDashboard(){
   status.textContent='Não foi possível consultar as recorrências. Abra o Dashboard novamente para tentar.';
  }
 }
-function showView(n){document.querySelectorAll('.view').forEach(v=>v.classList.toggle('active',v.id==='view-'+n));document.querySelectorAll('.nav-item').forEach(a=>a.classList.toggle('active',a.dataset.view===n));const labels={dashboard:'Dashboard',transactions:'Lançamentos',extract:'Extrato',settlement:'Acerto de contas',cards:'Cartões e faturas',recurring:'Recorrentes',reports:'Relatórios',categories:'Categorias',settings:'Configurações','bank-accounts':'Contas digitais',pockets:'Cofrinhos e reservas'};const subs={dashboard:'Aqui está um panorama atualizado das finanças da família.',transactions:'Cadastre, acompanhe e corrija lançamentos manuais.',extract:'Consulte todas as movimentações em ordem contínua.',settlement:'Acompanhe quem pagou mais e os acertos entre Xavier e Talita.',cards:'Gerencie cartões, compras parceladas e pagamentos.',recurring:'Organize contas fixas e lançamentos programados.',reports:'Compare meses, totais e resultados do acerto familiar.',categories:'Organize receitas e despesas sem perder o histórico.','bank-accounts':'Saldos, movimentações e PIX com histórico auditado.',pockets:'Metas, saldos reservados e rendimentos creditados sem duplicidade.',settings:'Seu perfil, segurança, usuários e preferências do aplicativo.'};$('crumb').textContent=labels[n]||n;if($('pageTitle')) $('pageTitle').textContent=n==='dashboard'?`Olá, ${currentMemberName} 👋`:(labels[n]||n);if($('pageSubtitle')) $('pageSubtitle').textContent=subs[n]||'';if($('pageSectionBadge')) $('pageSectionBadge').textContent=n==='dashboard'?'VISÃO DA FAMÍLIA':'PFC · FINANCEIRA COMPLETA';activeView=n;if(n==='dashboard'){void refreshOpenCardInvoices();void refreshRecurringDashboard();}const showPeriod=['dashboard','transactions','extract'].includes(n);if($('periodFilterControl'))$('periodFilterControl').hidden=!showPeriod;if(showPeriod){$('monthFilter').value=periodSelections[n];render();}$('sidebar').classList.remove('open');if(n==='settlement')renderSettlement();if(user)window.dispatchEvent(new CustomEvent('pfc:navigate',{detail:{view:n}}));}
-document.querySelectorAll('[data-view]').forEach(a=>a.addEventListener('click',e=>{e.preventDefault();showView(a.dataset.view)}));document.querySelectorAll('[data-go]').forEach(a=>a.addEventListener('click',()=>showView(a.dataset.go)));$('menuBtn').onclick=()=>$('sidebar').classList.toggle('open');$('settlementPeriod').addEventListener('change',()=>{ $('settlementMonth').disabled=$('settlementPeriod').value==='all';renderSettlement();});$('settlementMonth').value=[new Date().getFullYear(),String(new Date().getMonth()+1).padStart(2,'0')].join('-');$('settlementMonth').addEventListener('change',renderSettlement);$('monthFilter').addEventListener('change',()=>{periodSelections[activeView]=$('monthFilter').value;render();});
+function showView(n){document.querySelectorAll('.view').forEach(v=>v.classList.toggle('active',v.id==='view-'+n));document.querySelectorAll('.nav-item').forEach(a=>a.classList.toggle('active',a.dataset.view===n));const labels={dashboard:'Dashboard',transactions:'Lançamentos',extract:'Extrato',settlement:'Acerto de contas',cards:'Cartões e faturas',recurring:'Recorrentes',reports:'Relatórios',categories:'Categorias',settings:'Configurações','bank-accounts':'Contas digitais',pockets:'Cofrinhos e reservas'};const subs={dashboard:'Aqui está um panorama atualizado das finanças da família.',transactions:'Cadastre, acompanhe e corrija lançamentos manuais.',extract:'Consulte todas as movimentações em ordem contínua.',settlement:'Acompanhe quem pagou mais e os acertos entre Xavier e Talita.',cards:'Gerencie cartões, compras parceladas e pagamentos.',recurring:'Organize contas fixas e lançamentos programados.',reports:'Compare meses, totais e resultados do acerto familiar.',categories:'Organize receitas e despesas sem perder o histórico.','bank-accounts':'Saldos, movimentações e PIX com histórico auditado.',pockets:'Metas, saldos reservados e rendimentos creditados sem duplicidade.',settings:'Seu perfil, segurança, usuários e preferências do aplicativo.'};$('crumb').textContent=labels[n]||n;if($('pageTitle')) $('pageTitle').textContent=n==='dashboard'?`Olá, ${currentMemberName} 👋`:(labels[n]||n);if($('pageSubtitle')) $('pageSubtitle').textContent=subs[n]||'';if($('pageSectionBadge')) $('pageSectionBadge').textContent=n==='dashboard'?'VISÃO DA FAMÍLIA':'PFC · FINANCEIRA COMPLETA';activeView=n;if(n==='dashboard'){resetDashboardMonthAtNewDay();void refreshOpenCardInvoices();void refreshRecurringDashboard();}const showPeriod=['dashboard','transactions','extract'].includes(n);if($('periodFilterControl'))$('periodFilterControl').hidden=!showPeriod;if(showPeriod){$('monthFilter').value=periodSelections[n];if($('dashboardYearFilter')){$('dashboardYearFilter').hidden=n!=='dashboard';$('dashboardYearFilter').value=String(periodYears[n]);}render();}$('sidebar').classList.remove('open');if(n==='settlement')renderSettlement();if(user)window.dispatchEvent(new CustomEvent('pfc:navigate',{detail:{view:n}}));}
+document.querySelectorAll('[data-view]').forEach(a=>a.addEventListener('click',e=>{e.preventDefault();showView(a.dataset.view)}));document.querySelectorAll('[data-go]').forEach(a=>a.addEventListener('click',()=>showView(a.dataset.go)));$('menuBtn').onclick=()=>$('sidebar').classList.toggle('open');$('settlementPeriod').addEventListener('change',()=>{ $('settlementMonth').disabled=$('settlementPeriod').value==='all';renderSettlement();});$('settlementMonth').value=[new Date().getFullYear(),String(new Date().getMonth()+1).padStart(2,'0')].join('-');$('settlementMonth').addEventListener('change',renderSettlement);$('monthFilter').addEventListener('change',()=>{periodSelections[activeView]=$('monthFilter').value;render();if(activeView==='dashboard'){void refreshOpenCardInvoices();window.dispatchEvent(new Event('pfc:dashboardPeriodChanged'));}});
+if($('dashboardYearFilter'))$('dashboardYearFilter').addEventListener('change',()=>{const y=Number($('dashboardYearFilter').value);if(!Number.isInteger(y)||y<2000||y>2100)return;periodYears.dashboard=y;render();void refreshOpenCardInvoices();window.dispatchEvent(new Event('pfc:dashboardPeriodChanged'));});
 $('settlementTargetMonth').value=$('settlementMonth').value;
 $('settlementPaidOn').value=new Date().toLocaleDateString('en-CA');
 for(const id of ['settlementFrom','settlementTo']) $(id).innerHTML=Object.entries(C.members).map(([uid,name])=>`<option value="${esc(uid)}">${esc(name)}</option>`).join('');
@@ -336,12 +370,18 @@ $('settlementTo').selectedIndex=1;
 $('settlementForm').addEventListener('submit',async e=>{e.preventDefault();const b=$('settlementSubmit');b.disabled=true;try{await recordSettlement();$('settlementMessage').textContent='Transferencia registrada. Saldo recalculado.';$('settlementAmount').value='';}catch(err){$('settlementMessage').textContent='Erro: '+err.message;}finally{b.disabled=false;}});
 window.addEventListener('pfc:invoicePaid',async()=>{await load();render();await refreshOpenCardInvoices();});let pfcNavFetch=0;
 window.addEventListener('pfc:navigate',async()=>{const request=++pfcNavFetch;if(!user)return;try{await load();if(request!==pfcNavFetch||!user)return;render();if(activeView==='dashboard'){await Promise.all([refreshOpenCardInvoices(),refreshRecurringDashboard()]);}}catch(e){console.error('Atualizacao de dados ao navegar:',e);}});
-window.addEventListener('focus',()=>{if(user)window.dispatchEvent(new CustomEvent('pfc:navigate',{detail:{view:activeView}}));});
+window.addEventListener('focus',()=>{resetDashboardMonthAtNewDay();if(user)window.dispatchEvent(new CustomEvent('pfc:navigate',{detail:{view:activeView}}));});
+document.addEventListener('visibilitychange',()=>{if(!document.hidden)resetDashboardMonthAtNewDay();});
 window.addEventListener('pfc:profileUpdated',e=>{currentMemberName=e.detail||currentMemberName;if(activeView==='dashboard')showView('dashboard')});
 // O indicador abre a listagem completa de faturas; funciona também pelo teclado.
 for(const id of ['pfcRecOverdueCard','pfcRecUpcomingCard']){const el=$(id);if(el)el.addEventListener('click',()=>showView('recurring'));}
 window.addEventListener('pfc:invoicePaid',()=>{if(activeView==='dashboard')void refreshRecurringDashboard();});
 window.addEventListener('focus',()=>{if(user&&activeView==='dashboard')void refreshRecurringDashboard();});
+if($('dashboardYearFilter')){
+ const yearPicker=$('dashboardYearFilter');const year=new Date().getFullYear();
+ for(let y=year+1;y>=year-10;y--){const op=document.createElement('option');op.value=String(y);op.textContent=String(y);yearPicker.append(op);}
+ yearPicker.value=String(year);
+}
 const invoiceTile=$('billsTotal')?.closest('.metric-card');
 if(invoiceTile){
  invoiceTile.style.cursor='pointer';invoiceTile.setAttribute('role','button');invoiceTile.tabIndex=0;
