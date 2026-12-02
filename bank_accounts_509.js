@@ -40,8 +40,10 @@ function renderAudit(){
    const valid=!Number.isNaN(dt.getTime());
    const d=valid?dt.toLocaleDateString('pt-BR'):'Data indisponível';
    const t=valid?dt.toLocaleTimeString('pt-BR',{hour:'2-digit',minute:'2-digit',second:'2-digit'}):'';
-   const label=auditLabels[a.action]||String(a.action||'Operação').replace(/_/g,' ');
-   return `<div class="bank518-event"><span class="bank518-dot" aria-hidden="true"></span><div class="bank518-description"><strong>${esc(label)}</strong><small>${esc(a.action||'')}</small></div><div class="bank518-datetime"><time>${esc(d)}<br>${esc(t)}</time></div></div>`;
+   // Exibir descricoes em portugues; o codigo interno continua no banco, nunca no historico visivel.
+   const action=String(a.action||'').trim().toLowerCase();
+   const label=auditLabels[action]||'Operação registrada';
+   return `<div class="bank518-event"><span class="bank518-dot" aria-hidden="true"></span><div class="bank518-description"><strong>${esc(label)}</strong></div><div class="bank518-datetime"><time>${esc(d)}<br>${esc(t)}</time></div></div>`;
   }).join('');
  }
  const summary=$('bank509AuditSummary');
