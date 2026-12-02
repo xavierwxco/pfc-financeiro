@@ -5,12 +5,18 @@ const $=id=>document.getElementById(id);
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const brl=n=>new Intl.NumberFormat('pt-BR',{style:'currency',currency:'BRL'}).format(Number(n||0));
 const users=C.members||{};
+// Filtro exclusivo da lista de correcoes: nao altera os filtros do Dashboard/Extrato.
+const now=new Date();
+const selection={year:now.getFullYear(),month:String(now.getMonth()+1).padStart(2,'0'),type:'all'};
 let manual=[], currentUserId=null, busy=false, protectedRecurringIds=new Set();
 const container=$('view-transactions');if(!container){console.error('PFC Correções: área de lançamentos ausente');return;}
 const existing=$('editPanel');if(existing)existing.remove();
 const panel=document.createElement('article');panel.className='panel';panel.id='editPanel';panel.style.marginTop='16px';
-panel.innerHTML=`<div class="panel-head"><div><h2>Corrigir lançamentos manuais</h2><p>Os dois veem os lançamentos, mas cada pessoa edita somente os que cadastrou. Pagamentos de cartões não são editáveis aqui.</p></div><button type="button" class="outline-btn" id="editRefresh">Atualizar lista</button></div><p id="editMessage" role="status" aria-live="polite"></p><div class="table-scroll"><table><thead><tr><th>DATA</th><th>DESCRIÇÃO</th><th>CADASTRADO POR</th><th>QUEM PAGOU</th><th class="right">VALOR</th><th>SITUAÇÃO / AÇÃO</th></tr></thead><tbody id="editRows"></tbody></table></div><details style="margin-top:18px"><summary>Histórico das alterações</summary><div id="editHistory"></div></details>`;
+panel.innerHTML=`<div class="panel-head"><div><h2>Corrigir lançamentos manuais</h2><p>Os dois veem os lançamentos, mas cada pessoa edita somente os que cadastrou. Pagamentos de cartões não são editáveis aqui.</p></div><button type="button" class="outline-btn" id="editRefresh">Atualizar lista</button></div><div class="pfc-correction-filters" style="display:flex;gap:12px;flex-wrap:wrap;align-items:end;margin:16px 0 12px"><label style="min-width:165px;flex:1 1 165px">Mês<select id="editMonthFilter" aria-label="Filtrar correções por mês"><option value="all">Ano inteiro</option>${Array.from({length:12},(_,i)=>{const m=String(i+1).padStart(2,'0');return `<option value="${m}">${new Intl.DateTimeFormat('pt-BR',{month:'long'}).format(new Date(2020,i,1))}</option>`}).join('')}</select></label><label style="min-width:110px;flex:0 1 150px">Ano<select id="editYearFilter" aria-label="Filtrar correções por ano">${Array.from({length:Math.max(1,now.getFullYear()-2017+2)},(_,i)=>now.getFullYear()+1-i).map(y=>`<option value="${y}">${y}</option>`).join('')}</select></label><label style="min-width:155px;flex:1 1 155px">Tipo<select id="editTypeFilter" aria-label="Filtrar correções por tipo"><option value="all">Todos</option><option value="income">Receitas</option><option value="expense">Despesas</option></select></label></div><p id="editMessage" role="status" aria-live="polite"></p><div class="table-scroll"><table><thead><tr><th>DATA</th><th>DESCRIÇÃO</th><th>CADASTRADO POR</th><th>QUEM PAGOU</th><th class="right">VALOR</th><th>SITUAÇÃO / AÇÃO</th></tr></thead><tbody id="editRows"></tbody></table></div><details style="margin-top:18px"><summary>Histórico das alterações</summary><div id="editHistory"></div></details>`;
 container.appendChild(panel);
+$('editMonthFilter').value=selection.month;
+$('editYearFilter').value=String(selection.year);
+$('editTypeFilter').value=selection.type;
 const prevModal=$('editModal');if(prevModal)prevModal.remove();
 const overlay=document.createElement('div');overlay.className='modal-backdrop';overlay.id='editModal';
 overlay.innerHTML=`<form class="modal" id="editForm"><div class="modal-head"><h2>Corrigir lançamento manual</h2><button type="button" id="editClose" class="close-btn">×</button></div><input name="id" type="hidden"><label>Descrição<input name="description" required maxlength="200"></label><div class="form-row"><label>Valor (R$)<input name="amount" type="number" min="0.01" step="0.01" required></label><label>Data<input name="transaction_date" type="date" required></label></div><div class="form-row"><label>Tipo<select name="type"><option value="expense">Despesa</option><option value="income">Receita</option></select></label><label>Classificação<select name="expense_scope"><option value="common">Comum (50/50)</option><option value="individual">Individual</option></select></label></div><div class="form-row"><label>Categoria<input name="category" required maxlength="100"></label><label>Quem pagou<select name="person_user_id"></select></label></div><p role="alert" id="editError" style="color:#b42318;white-space:pre-wrap"></p><div class="modal-actions"><button type="button" class="outline-btn" id="editCancel">Cancelar</button><button type="submit" class="primary-btn" id="editSave">Salvar correção</button></div></form>`;
@@ -30,11 +36,21 @@ async function refresh(){
   const auth=await sb.auth.getUser();if(auth.error)throw auth.error;
   currentUserId=auth.data.user?.id||null;
   if(!currentUserId){manual=[];$('editRows').innerHTML='';$('editMessage').textContent='Entre na sua conta para visualizar os lançamentos.';return;}
-  const response=await sb.from('transactions')
-   .select('id,created_by,description,category,transaction_date,type,amount,person_user_id,expense_scope,card_installment_id,invoice_payment_allocation_id,updated_at,cancelled_at,cancelled_by,cancel_reason')
+  const start=selection.month==='all'
+   ? `${selection.year}-01-01` : `${selection.year}-${selection.month}-01`;
+  const end=selection.month==='all'
+   ? `${selection.year+1}-01-01`
+   : selection.month==='12' ? `${selection.year+1}-01-01`
+   : `${selection.year}-${String(Number(selection.month)+1).padStart(2,'0')}-01`;
+  // Filtragem no Supabase antes do limite: meses antigos nao ficam ocultos
+  // por um limite global dos 300 lancamentos mais recentes.
+  let query=sb.from('transactions')
+   .select('id,created_by,description,category,transaction_date,type,amount,person_user_id,expense_scope,card_installment_id,invoice_payment_allocation_id,updated_at,cancelled_at,cancelled_by,cancel_reason',{count:'exact'})
    .eq('household_id',C.householdId).is('card_installment_id',null)
    .is('invoice_payment_allocation_id',null)
-   .order('transaction_date',{ascending:false}).limit(300);
+   .gte('transaction_date',start).lt('transaction_date',end);
+  if(selection.type!=='all')query=query.eq('type',selection.type);
+  const response=await query.order('transaction_date',{ascending:false}).limit(300);
   if(response.error)throw response.error;
   // Os pagamentos recorrentes sao identificados por FK, nao pelos campos de fatura.
   // Se a consulta de protecao falhar, nao exibir operacoes de edicao/cancelamento.
@@ -54,7 +70,7 @@ async function refresh(){
    const isRecurring=protectedRecurringIds.has(t.id);
    return `<tr><td>${esc(t.transaction_date)}</td><td>${esc(t.description)}</td><td>${esc(users[t.created_by]||'Outro integrante')}</td><td>${esc(users[t.person_user_id]||'Membro')}</td><td class="right">${brl(t.amount)}</td><td>${t.cancelled_at?`<small>Cancelado em ${esc(new Date(t.cancelled_at).toLocaleString('pt-BR'))} · ${esc(t.cancel_reason||'')}</small>`:isRecurring?'<small>Recorrencia protegida: use a rotina propria</small>':own?`<button type="button" class="outline-btn" data-edit-id="${esc(t.id)}">Editar</button> <button type="button" class="outline-btn" data-cancel-id="${esc(t.id)}">Cancelar lançamento</button>`:'<small>Somente quem cadastrou</small>'}</td></tr>`;
   }).join('')||'<tr><td colspan="6">Nenhum lançamento manual encontrado.</td></tr>';
-  $('editMessage').textContent=`${manual.length} lançamento(s) manual(is) listado(s). Você só pode editar os que cadastrou.`;
+  $('editMessage').textContent=`${manual.length} lançamento(s) exibido(s)${response.count>300?` de ${response.count} encontrados (mostrando os 300 mais recentes do período)`:''}. Você só pode editar os que cadastrou.`;
   const history=await sb.from('transaction_edit_history')
    .select('edited_at,edited_by,previous_data,updated_data')
    .eq('household_id',C.householdId).order('edited_at',{ascending:false}).limit(30);
@@ -64,6 +80,12 @@ async function refresh(){
  finally{busy=false;button.disabled=false;}
 }
 $('editRefresh').addEventListener('click',()=>{void refresh();});
+for(const [id,field] of [['editMonthFilter','month'],['editYearFilter','year'],['editTypeFilter','type']]){
+ $(id).addEventListener('change',()=>{
+  selection[field]=field==='year'?Number($(id).value):$(id).value;
+  void refresh();
+ });
+}
 panel.addEventListener('click',e=>{
  const id=e.target.closest('[data-edit-id]')?.dataset.editId;if(!id)return;
  const t=manual.find(x=>x.id===id);if(!t||t.cancelled_at||t.created_by!==currentUserId||protectedRecurringIds.has(t.id))return;
