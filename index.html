@@ -44,6 +44,28 @@
 #view-bank-accounts .bank519-summary{color:#63738b;font-size:.82rem;margin:8px 0 14px}
 #view-bank-accounts .bank519-pages{display:flex;justify-content:flex-end;align-items:center;gap:12px;flex-wrap:wrap;margin-top:14px;color:#64748b;font-size:.82rem}
 @media(max-width:700px){#view-bank-accounts .bank519-statement-filters{grid-template-columns:1fr 1fr}#view-bank-accounts .bank519-statement-filters label:first-child{grid-column:1/-1}#view-bank-accounts .bank519-card{padding:18px}}
+
+/* PFC 5.0.20 — Cofrinhos, modernizacao visual sem alterar saldos */
+#view-pockets .p520-card{border:1px solid #e1e9f5;border-radius:20px;box-shadow:0 8px 27px rgba(22,50,94,.055);padding:24px;position:relative;overflow:hidden;background:#fff}
+#view-pockets .p520-card:before{content:"";position:absolute;left:0;top:0;right:0;height:4px;background:linear-gradient(90deg,#3a75d5,#a5c4f7)}
+#view-pockets .p520-operations:before{background:linear-gradient(90deg,#1fa589,#a1e7d5)}
+#view-pockets .p520-list:before{background:linear-gradient(90deg,#7a69c9,#c7b8ff)}
+#view-pockets .p520-card .panel-head h2{display:flex;align-items:center;gap:9px;font-size:1.02rem}
+#view-pockets .p520-icon{display:inline-flex;align-items:center;justify-content:center;width:33px;height:33px;border-radius:11px;background:#edf4ff;color:#3068c4;font-weight:800;font-size:1.08rem;flex:0 0 33px}
+#view-pockets .p520-operations .p520-icon{background:#e6f7f1;color:#198467}
+#view-pockets .p520-list .p520-icon{background:#f1edff;color:#7257bf}
+#view-pockets .p520-card input,#view-pockets .p520-card select{border:1px solid #d6e2f0;border-radius:9px;min-height:41px;background:#fff;padding:8px 11px;max-width:100%}
+#view-pockets .p520-card input:focus,#view-pockets .p520-card select:focus{outline:2px solid #bbd3fa;outline-offset:1px;border-color:#5884cf}
+#view-pockets .p520-card .primary-btn{border-radius:10px;min-height:42px;box-shadow:0 5px 12px rgba(42,91,172,.14)}
+#view-pockets .p520-pocket-history{margin-top:18px}
+#view-pockets .p520-filters{display:grid;grid-template-columns:minmax(170px,1.4fr) minmax(120px,1fr) minmax(100px,.75fr) minmax(140px,1fr);gap:12px;align-items:end;background:#f7faff;border:1px solid #e6edf8;padding:14px;border-radius:13px;margin:15px 0 10px}
+#view-pockets .p520-filters label{display:flex;flex-direction:column;gap:6px;font-size:.8rem;font-weight:700;color:#344563;min-width:0}
+#view-pockets .p520-filters select{min-width:0;min-height:39px;width:100%;border-radius:9px;border:1px solid #d5e0ed;background:#fff;padding:6px 9px}
+#view-pockets .p520-history-summary{color:#63738b;font-size:.82rem;margin:9px 0 13px}
+#view-pockets .p520-pages{display:flex;justify-content:flex-end;align-items:center;gap:12px;flex-wrap:wrap;margin-top:14px;color:#64748b;font-size:.82rem}
+#view-pockets .p510-pocket{border:1px solid #e5edf7;background:#f8fbff;border-radius:13px;padding:13px;margin-bottom:10px}
+@media(max-width:760px){#view-pockets .p520-filters{grid-template-columns:1fr 1fr}#view-pockets .p520-card{padding:18px}}
+@media(max-width:480px){#view-pockets .p520-filters{grid-template-columns:1fr}}
 </style>
 </head>
 <body>
@@ -327,15 +349,23 @@
  <div class="bank509-metrics p510-metrics"><article class="panel"><small>Saldo total nas contas visíveis</small><strong id="p510BankTotal">—</strong></article><article class="panel"><small>Guardado nos cofrinhos</small><strong id="p510ReservedTotal">—</strong></article><article class="panel"><small>Disponível para PIX e pagamentos</small><strong id="p510AvailableTotal">—</strong></article></div>
  <p class="bank509-status" id="p510Status" role="status">Carregando…</p>
  <div class="bank509-grid">
-  <article class="panel p510-panel"><div class="panel-head"><div><h2>Criar cofrinho</h2><p>A reserva herda as permissões da conta bancária.</p></div></div>
+  <article class="panel p510-panel p520-card p520-create"><div class="panel-head"><div><h2><span class="p520-icon" aria-hidden="true">＋</span> Criar cofrinho</h2><p>A reserva herda as permissões da conta bancária.</p></div></div>
    <form id="p510Create" class="bank509-form"><label>Conta digital<select id="p510Account" name="account_id" required></select></label><label>Nome do cofrinho<input name="name" maxlength="90" required placeholder="Ex.: Viagem em família"></label><label>Meta opcional (R$)<input name="goal_amount" type="number" min="0.01" step="0.01" placeholder="Sem meta definida"></label><button type="submit" class="primary-btn">Criar cofrinho</button></form>
   </article>
-  <article class="panel p510-panel"><div class="panel-head"><div><h2>Guardar, resgatar ou registrar rendimento</h2><p>Registre rendimentos somente quando efetivamente creditados.</p></div></div>
+  <article class="panel p510-panel p520-card p520-operations"><div class="panel-head"><div><h2><span class="p520-icon" aria-hidden="true">⇅</span> Guardar, resgatar ou registrar rendimento</h2><p>Registre rendimentos somente quando efetivamente creditados.</p></div></div>
    <form id="p510Operation" class="bank509-form"><label>Cofrinho<select id="p510Pocket" name="pocket_id" required></select></label><div class="form-row"><label>Operação<select name="kind" required><option value="deposit">Aporte (guardar)</option><option value="withdrawal">Resgate (retirar)</option><option value="yield">Rendimento creditado</option></select></label><label>Valor (R$)<input name="amount" type="number" min="0.01" step="0.01" required></label></div><div class="form-row"><label>Data<input id="p510Date" name="occurred_on" type="date" required></label><label>Observação<input name="note" maxlength="250" placeholder="Ex.: Parte do 13º"></label></div><button type="submit" class="primary-btn">Registrar operação</button></form>
   </article>
  </div>
- <article class="panel p510-panel"><div class="panel-head"><div><h2>Minhas reservas e metas</h2><p>O valor reservado faz parte do saldo bancário total; não deve ser somado novamente ao patrimônio.</p></div><button type="button" id="p510Refresh" class="outline-btn">Atualizar</button></div><div id="p510List" class="p510-list"></div></article>
- <article class="panel p510-panel"><div class="panel-head"><div><h2>Histórico de aportes, resgates e rendimentos</h2><p>Correção por estorno com motivo. Nenhuma movimentação anterior é apagada.</p></div></div><div class="table-scroll"><table><thead><tr><th>DATA</th><th>COFRINHO</th><th>OPERAÇÃO</th><th class="right">VALOR</th><th>AÇÃO</th></tr></thead><tbody id="p510Events"></tbody></table></div></article>
+ <article class="panel p510-panel p520-card p520-list"><div class="panel-head"><div><h2><span class="p520-icon" aria-hidden="true">▣</span> Minhas reservas e metas</h2><p>O valor reservado faz parte do saldo bancário total; não deve ser somado novamente ao patrimônio.</p></div><button type="button" id="p510Refresh" class="outline-btn">Atualizar</button></div><div id="p510List" class="p510-list"></div></article>
+ <article class="panel p510-panel p520-card p520-pocket-history"><div class="panel-head"><div><h2>Histórico de aportes, resgates e rendimentos</h2><p>Consulta por período. Correções somente por estorno auditado; nenhuma movimentação anterior é apagada.</p></div></div>
+<div class="p520-filters">
+<label>Cofrinho<select id="p510HistoryPocket" aria-label="Filtrar cofrinho"><option value="">Todos os cofrinhos</option></select></label>
+<label>Mês<select id="p510HistoryMonth" aria-label="Mês dos movimentos"><option value="all">Ano inteiro</option><option value="01">Janeiro</option><option value="02">Fevereiro</option><option value="03">Março</option><option value="04">Abril</option><option value="05">Maio</option><option value="06">Junho</option><option value="07">Julho</option><option value="08">Agosto</option><option value="09">Setembro</option><option value="10">Outubro</option><option value="11">Novembro</option><option value="12">Dezembro</option></select></label>
+<label>Ano<select id="p510HistoryYear" aria-label="Ano dos movimentos"></select></label>
+<label>Operação<select id="p510HistoryKind" aria-label="Tipo de operação"><option value="">Todas as operações</option><option value="deposit">Aportes</option><option value="withdrawal">Resgates</option><option value="yield">Rendimentos</option><option value="reversal">Estornos</option></select></label>
+</div><p class="p520-history-summary" id="p510HistorySummary" role="status">Consultando movimentações…</p>
+<div class="table-scroll"><table><thead><tr><th>DATA</th><th>COFRINHO</th><th>OPERAÇÃO</th><th class="right">VALOR</th><th>AÇÃO</th></tr></thead><tbody id="p510Events"></tbody></table></div>
+<div class="p520-pages"><button type="button" id="p510HistoryPrev" class="outline-btn" disabled>Anterior</button><span id="p510HistoryPage">Página 1 de 1</span><button type="button" id="p510HistoryNext" class="outline-btn" disabled>Próxima</button></div></article>
 </section>
 
 <section class="view" id="view-personal-cards">
@@ -391,7 +421,7 @@
    <div class="p46-subsection"><h3>Auditoria administrativa</h3><div id="p46Audit" class="p46-audit"></div></div>
   </article>
   <article class="panel p46-panel"><div class="p46-block-head"><span class="p46-block-icon">▤</span><div><h2>Dados e importação</h2><p>Leitura e conferência de planilhas existentes.</p></div></div><label class="upload-btn">Selecionar arquivo Excel<input type="file" id="workbookInput" accept=".xlsx,.xls" hidden></label><p id="importStatus" class="import-status">Aguardando arquivo .xlsx</p><p class="p46-note">A importação faz apenas a leitura inicial e não grava lançamentos automaticamente.</p></article>
-  <article class="panel p46-panel"><div class="p46-block-head"><span class="p46-block-icon">✓</span><div><h2>Segurança e sistema</h2><p>Sessão autenticada e sincronização familiar.</p></div></div><div class="p46-system-line"><span>Conexão Supabase</span><b id="p46Connection">Conectado</b></div><div class="p46-system-line"><span>Versão</span><b>5.0.19</b></div><div class="p46-system-line"><span>Seu papel</span><b id="p46RoleLabel">Membro</b></div><p class="p46-note">Permissões administrativas são verificadas novamente no banco. Não coloque chaves secretas no GitHub.</p></article>
+  <article class="panel p46-panel"><div class="p46-block-head"><span class="p46-block-icon">✓</span><div><h2>Segurança e sistema</h2><p>Sessão autenticada e sincronização familiar.</p></div></div><div class="p46-system-line"><span>Conexão Supabase</span><b id="p46Connection">Conectado</b></div><div class="p46-system-line"><span>Versão</span><b>5.0.20</b></div><div class="p46-system-line"><span>Seu papel</span><b id="p46RoleLabel">Membro</b></div><p class="p46-note">Permissões administrativas são verificadas novamente no banco. Não coloque chaves secretas no GitHub.</p></article>
  </div>
 </section>
     </section>
@@ -406,6 +436,6 @@
 <div class="form-row"><label>Categoria<select name="category" id="ppcCategory" required></select></label><label>Data<input name="entry_date" type="date" required /></label></div>
 <label>Observações (privadas)<input name="notes" maxlength="500" placeholder="Opcional" /></label>
 <div class="modal-actions"><button type="button" class="outline-btn" id="ppcModalCancel">Cancelar</button><button type="submit" class="primary-btn" id="ppcSubmit">Salvar</button></div></form></div>
-<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script><script src="config.js?v=511"></script><script src="https://cdn.jsdelivr.net/npm/chart.js"></script><script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script><script src="app.js?v=515flow1"></script><script src="cards.js?v=513prod1"></script><script src="reports.js?v=511"></script><script src="corrections.js?v=517filter1"></script><script src="settlement_cancel.js?v=511"></script><script src="recurring.js?v=511"></script><script src="admin.js?v=511"></script><script src="ppc.js?v=514a"></script><script src="payroll.js?v=516prod1"></script><script src="personal_cards.js?v=513h7d"></script><script src="ppc_dashboard_508.js?v=511"></script><script src="bank_accounts_509.js?v=519statement1"></script><script src="pockets_510.js?v=511"></script>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script><script src="config.js?v=511"></script><script src="https://cdn.jsdelivr.net/npm/chart.js"></script><script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script><script src="app.js?v=515flow1"></script><script src="cards.js?v=513prod1"></script><script src="reports.js?v=511"></script><script src="corrections.js?v=517filter1"></script><script src="settlement_cancel.js?v=511"></script><script src="recurring.js?v=511"></script><script src="admin.js?v=511"></script><script src="ppc.js?v=514a"></script><script src="payroll.js?v=516prod1"></script><script src="personal_cards.js?v=513h7d"></script><script src="ppc_dashboard_508.js?v=511"></script><script src="bank_accounts_509.js?v=519statement1"></script><script src="pockets_510.js?v=520pockets1"></script>
 <script src="pfc511_receita_form_ui.js?v=511"></script>
 </body></html>
