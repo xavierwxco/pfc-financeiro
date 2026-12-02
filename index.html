@@ -66,6 +66,46 @@
 #view-pockets .p510-pocket{border:1px solid #e5edf7;background:#f8fbff;border-radius:13px;padding:13px;margin-bottom:10px}
 @media(max-width:760px){#view-pockets .p520-filters{grid-template-columns:1fr 1fr}#view-pockets .p520-card{padding:18px}}
 @media(max-width:480px){#view-pockets .p520-filters{grid-template-columns:1fr}}
+/* PFC 5.0.21 - modernizacao localizada em Lancamentos */
+#view-transactions .p521-card{position:relative;border:1px solid #dde8f6;border-radius:20px;box-shadow:0 9px 28px rgba(26,55,96,.055);padding:24px;background:#fff;overflow:hidden}
+#view-transactions .p521-card:before{content:"";position:absolute;inset:0 0 auto;height:4px;background:linear-gradient(90deg,#477cda,#a5c9ff)}
+#view-transactions #editPanel.p521-card:before{background:linear-gradient(90deg,#1fa58c,#a3e9d7)}
+#view-transactions .p521-card .panel-head{align-items:center;gap:16px;flex-wrap:wrap;margin-bottom:20px}
+#view-transactions .p521-card .panel-head h2{display:flex;align-items:center;gap:9px;font-size:1.04rem;letter-spacing:-.015em}
+#view-transactions .p521-card .panel-head p{font-size:.78rem;color:#65758e;line-height:1.6;max-width:720px}
+#view-transactions .p521-icon{display:inline-grid;place-items:center;background:#edf4ff;color:#356dca;width:36px;height:36px;border-radius:11px;font-size:1.15rem;font-weight:800;flex:0 0 36px}
+#view-transactions #editPanel .p521-icon{background:#e7f7f1;color:#10816d}
+#view-transactions .p521-card .primary-btn,#view-transactions .p521-card .outline-btn{border-radius:10px;min-height:39px}
+#view-transactions .p521-card .table-scroll{border:1px solid #edf1f7;border-radius:13px;overflow-x:auto}
+#view-transactions .p521-card table{border-collapse:separate;border-spacing:0}
+#view-transactions .p521-card th{padding:14px 13px;background:#f8fbff;border-bottom:1px solid #e7edf5;color:#7587a5;font-size:.66rem}
+#view-transactions .p521-card td{padding:14px 13px;border-bottom:1px solid #eef2f6;vertical-align:middle}
+#view-transactions .p521-card tbody tr:hover{background:#fafcff}
+#view-transactions #editPanel .pfc-correction-filters{background:#f7faff;border:1px solid #e4ebf7;border-radius:14px;padding:14px;margin:14px 0!important;gap:13px!important}
+#view-transactions #editPanel .pfc-correction-filters label{font-size:.78rem;color:#344563;font-weight:700}
+#view-transactions #editPanel .pfc-correction-filters select{display:block;width:100%;margin-top:6px;border:1px solid #d9e3f1;border-radius:9px;padding:10px;background:#fff;color:#344563;min-height:40px}
+#view-transactions #editMessage{font-size:.8rem;color:#62758e;margin:9px 0 15px}
+#view-transactions #editPanel details{border:1px solid #e6edf7;border-radius:13px;background:#f9fbff;padding:15px 17px}
+#view-transactions #editPanel details summary{font-weight:750;color:#294567;cursor:pointer;font-size:.86rem}
+#view-transactions #editHistory{margin-top:12px;font-size:.8rem;color:#42536d}
+#view-transactions #editHistory p{padding:11px 0;border-bottom:1px solid #e7edf5;margin:0;line-height:1.55}
+#view-transactions #editHistory p:last-child{border-bottom:none}
+#transactionForm.p521-form,#editForm.p521-form{max-width:550px;border-radius:20px;padding:27px;box-shadow:0 25px 80px #07172945;border:1px solid #e5ecf6;max-height:calc(100vh - 32px);overflow:auto}
+.p521-form .modal-head{align-items:start;padding-bottom:16px;border-bottom:1px solid #edf1f8;margin-bottom:19px}
+.p521-form .modal-head h2{font-size:1.13rem;letter-spacing:-.02em}
+.p521-form .modal-head p{font-size:.77rem;color:#64748b;line-height:1.5}
+.p521-form label{font-size:.77rem;font-weight:700;color:#3e4f67;margin-bottom:15px}
+.p521-form input,.p521-form select,.p521-form textarea{border-radius:10px;border:1px solid #d9e4f0;background:#fff;min-height:42px;padding:10px 12px;font-size:.83rem;transition:border-color .15s,box-shadow .15s}
+.p521-form input:focus,.p521-form select:focus{outline:none;border-color:#6a98e9;box-shadow:0 0 0 3px #dfeaff}
+.p521-form .modal-actions{padding-top:17px;border-top:1px solid #edf1f8}
+.p521-form .modal-actions .primary-btn{border-radius:10px;min-height:41px}
+.p521-income-note{display:flex;align-items:center;gap:10px;min-height:58px;padding:11px 13px;margin:0 0 13px;background:#eaf8f2;border:1px solid #c8e9d9;color:#14654d;border-radius:11px;font-size:.8rem;line-height:1.45}
+.p521-income-note strong{display:block;color:#12634b}
+.p521-income-note small{display:block;color:#397764;font-size:.71rem;margin-top:3px}
+.p521-income-note[hidden]{display:none!important}
+.p521-expense-help{font-size:.71rem;color:#61748b;margin:-8px 0 12px;line-height:1.5}
+@media(max-width:700px){#view-transactions .p521-card{padding:17px}#view-transactions .p521-card .panel-head{align-items:flex-start}#view-transactions #editPanel .pfc-correction-filters{padding:11px}#transactionForm.p521-form,#editForm.p521-form{padding:18px} .p521-form .form-row{grid-template-columns:1fr}}
+.p521-class-help{margin:-7px 0 13px;color:#247158;font-size:.75rem;line-height:1.45}.p521-class-help[hidden]{display:none!important}.p521-form select:disabled{color:#166044!important;background:#eef9f3!important;opacity:1!important}
 </style>
 </head>
 <body>
@@ -421,7 +461,7 @@
    <div class="p46-subsection"><h3>Auditoria administrativa</h3><div id="p46Audit" class="p46-audit"></div></div>
   </article>
   <article class="panel p46-panel"><div class="p46-block-head"><span class="p46-block-icon">▤</span><div><h2>Dados e importação</h2><p>Leitura e conferência de planilhas existentes.</p></div></div><label class="upload-btn">Selecionar arquivo Excel<input type="file" id="workbookInput" accept=".xlsx,.xls" hidden></label><p id="importStatus" class="import-status">Aguardando arquivo .xlsx</p><p class="p46-note">A importação faz apenas a leitura inicial e não grava lançamentos automaticamente.</p></article>
-  <article class="panel p46-panel"><div class="p46-block-head"><span class="p46-block-icon">✓</span><div><h2>Segurança e sistema</h2><p>Sessão autenticada e sincronização familiar.</p></div></div><div class="p46-system-line"><span>Conexão Supabase</span><b id="p46Connection">Conectado</b></div><div class="p46-system-line"><span>Versão</span><b>5.0.20</b></div><div class="p46-system-line"><span>Seu papel</span><b id="p46RoleLabel">Membro</b></div><p class="p46-note">Permissões administrativas são verificadas novamente no banco. Não coloque chaves secretas no GitHub.</p></article>
+  <article class="panel p46-panel"><div class="p46-block-head"><span class="p46-block-icon">✓</span><div><h2>Segurança e sistema</h2><p>Sessão autenticada e sincronização familiar.</p></div></div><div class="p46-system-line"><span>Conexão Supabase</span><b id="p46Connection">Conectado</b></div><div class="p46-system-line"><span>Versão</span><b>5.0.21</b></div><div class="p46-system-line"><span>Seu papel</span><b id="p46RoleLabel">Membro</b></div><p class="p46-note">Permissões administrativas são verificadas novamente no banco. Não coloque chaves secretas no GitHub.</p></article>
  </div>
 </section>
     </section>
@@ -437,5 +477,6 @@
 <label>Observações (privadas)<input name="notes" maxlength="500" placeholder="Opcional" /></label>
 <div class="modal-actions"><button type="button" class="outline-btn" id="ppcModalCancel">Cancelar</button><button type="submit" class="primary-btn" id="ppcSubmit">Salvar</button></div></form></div>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script><script src="config.js?v=511"></script><script src="https://cdn.jsdelivr.net/npm/chart.js"></script><script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script><script src="app.js?v=515flow1"></script><script src="cards.js?v=513prod1"></script><script src="reports.js?v=511"></script><script src="corrections.js?v=517filter1"></script><script src="settlement_cancel.js?v=511"></script><script src="recurring.js?v=511"></script><script src="admin.js?v=511"></script><script src="ppc.js?v=514a"></script><script src="payroll.js?v=516prod1"></script><script src="personal_cards.js?v=513h7d"></script><script src="ppc_dashboard_508.js?v=511"></script><script src="bank_accounts_509.js?v=519statement1"></script><script src="pockets_510.js?v=520pockets1"></script>
-<script src="pfc511_receita_form_ui.js?v=511"></script>
+<!-- UI da receita centralizada na 5.0.21; evita listeners duplicados. -->
+<script src="pfc521_launch_ui.js?v=521prod1"></script>
 </body></html>
