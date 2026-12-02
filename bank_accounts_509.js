@@ -4,7 +4,73 @@ const sb=window.PFC_SB, config=window.PFC_CONFIG, $=id=>document.getElementById(
 const brl=n=>Number(n||0).toLocaleString('pt-BR',{style:'currency',currency:'BRL'});
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const localDate=()=>{const d=new Date();return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`;};
-let accounts=[],movements=[],transfers=[],audit=[],serverBalances=new Map(),requestId=0,sessionUser=null,busy=false;
+let accounts=[],movements=[],transfers=[],audit=[],auditTotal=0,serverBalances=new Map(),requestId=0,auditRequestId=0,sessionUser=null,busy=false;
+const dateNow=new Date();
+const auditFilter={year:dateNow.getFullYear(),month:String(dateNow.getMonth()+1).padStart(2,'0'),action:'',page:0};
+const AUDIT_PAGE_SIZE=100;
+const auditLabels={
+ pocket_yield:'Rendimento creditado',pocket_deposit:'Depósito no cofrinho',
+ pocket_created:'Cofrinho criado',pocket_reversed:'Operação de cofrinho estornada',
+ pocket_withdraw:'Resgate do cofrinho',pocket_withdrawal:'Resgate do cofrinho',
+ movement_created:'Movimentação registrada',movement_reversed:'Movimentação estornada',
+ account_created:'Conta digital cadastrada',transfer_created:'Transferência registrada',
+ transfer_reversed:'Transferência estornada',pocket_closed:'Cofrinho encerrado'
+};
+function auditBounds(){
+ const y=auditFilter.year,m=auditFilter.month;
+ const start=m==='all'?new Date(y,0,1):new Date(y,Number(m)-1,1);
+ const end=m==='all'?new Date(y+1,0,1):new Date(y,Number(m),1);
+ return [start.toISOString(),end.toISOString()];
+}
+function auditQuery(){
+ const [start,end]=auditBounds();
+ let query=sb.from('pfc_account_audit')
+  .select('id,action,created_at',{count:'exact'})
+  .eq('household_id',config.householdId)
+  .gte('created_at',start).lt('created_at',end);
+ if(auditFilter.action)query=query.eq('action',auditFilter.action);
+ return query.order('created_at',{ascending:false})
+  .range(auditFilter.page*AUDIT_PAGE_SIZE,(auditFilter.page+1)*AUDIT_PAGE_SIZE-1);
+}
+function renderAudit(){
+ const root=$('bank509Audit');if(!root)return;
+ if(!audit.length){root.innerHTML='<p class="muted">Nenhuma operação encontrada neste período.</p>';}else{
+  root.innerHTML=audit.map(a=>{
+   const dt=new Date(a.created_at);
+   const valid=!Number.isNaN(dt.getTime());
+   const d=valid?dt.toLocaleDateString('pt-BR'):'Data indisponível';
+   const t=valid?dt.toLocaleTimeString('pt-BR',{hour:'2-digit',minute:'2-digit',second:'2-digit'}):'';
+   const label=auditLabels[a.action]||String(a.action||'Operação').replace(/_/g,' ');
+   return `<div class="bank518-event"><span class="bank518-dot" aria-hidden="true"></span><div class="bank518-description"><strong>${esc(label)}</strong><small>${esc(a.action||'')}</small></div><div class="bank518-datetime"><time>${esc(d)}<br>${esc(t)}</time></div></div>`;
+  }).join('');
+ }
+ const summary=$('bank509AuditSummary');
+ if(summary)summary.textContent=`${auditTotal} operação(ões) encontrada(s) · ${audit.length} exibida(s) nesta página`;
+ const prev=$('bank509AuditPrev'),next=$('bank509AuditNext'),p=$('bank509AuditPage');
+ if(prev)prev.disabled=auditFilter.page===0;
+ if(next)next.disabled=(auditFilter.page+1)*AUDIT_PAGE_SIZE>=auditTotal;
+ if(p)p.textContent=`Página ${auditFilter.page+1} de ${Math.max(1,Math.ceil(auditTotal/AUDIT_PAGE_SIZE))}`;
+}
+async function refreshAudit(){
+ const user=window.PFC_CURRENT_USER?.id;if(!user||!config?.householdId)return;
+ const req=++auditRequestId;const bankReq=requestId;
+ const msg=$('bank509AuditSummary');if(msg)msg.textContent='Consultando histórico…';
+ try{
+  const res=await auditQuery();if(res.error)throw res.error;
+  if(req!==auditRequestId||bankReq!==requestId||sessionUser!==user)return;
+  audit=res.data||[];auditTotal=res.count||0;renderAudit();
+ }catch(e){if(req===auditRequestId&&bankReq===requestId&&sessionUser===user){
+  if(msg)msg.textContent='Não foi possível consultar o histórico: '+(e.message||String(e));
+ }}
+}
+function initializeAuditFilters(){
+ const y=$('bank509AuditYear'),m=$('bank509AuditMonth');
+ if(!y||!m)return;
+ y.innerHTML=Array.from({length:Math.max(1,dateNow.getFullYear()-2016+1)},(_,i)=>dateNow.getFullYear()-i)
+  .map(v=>`<option value="${v}">${v}</option>`).join('');
+ y.value=String(auditFilter.year);m.value=auditFilter.month;
+}
+
 function status(msg,bad=false){
  const el=$('bank509Status');
  if(el){el.textContent=msg;el.classList.toggle('bank509-error',bad);}
@@ -31,16 +97,16 @@ function ensureMovementFeedback(){
 let movementFeedbackActive=false;
 function acctName(a){return `${a.bank_name} · ${a.account_label}`;}
 function balance(a){return Number(serverBalances.get(a.id)??a.opening_balance);}
-function clear(){requestId++;sessionUser=null;accounts=[];movements=[];transfers=[];audit=[];serverBalances=new Map();if($('bank509Accounts'))$('bank509Accounts').innerHTML='';if($('bank509Movements'))$('bank509Movements').innerHTML='';status('Entre para consultar suas contas.');}
+function clear(){requestId++;auditRequestId++;sessionUser=null;accounts=[];movements=[];transfers=[];audit=[];auditTotal=0;serverBalances=new Map();if($('bank509Accounts'))$('bank509Accounts').innerHTML='';if($('bank509Movements'))$('bank509Movements').innerHTML='';if($('bank509Audit'))$('bank509Audit').replaceChildren();status('Entre para consultar suas contas.');}
 async function load(){const user=window.PFC_CURRENT_USER;if(!user?.id||!config?.householdId)return;const req=++requestId;sessionUser=user.id;status('Consultando contas e extratos…');try{
 const [a,m,t,h,b]=await Promise.all([
  sb.from('pfc_financial_accounts').select('id,household_id,scope,owner_user_id,manager_user_id,bank_name,account_label,opening_balance,opening_date,active').eq('household_id',config.householdId).order('created_at'),
  sb.from('pfc_account_movements').select('id,account_id,movement_date,kind,amount_delta,description,category,transfer_id,reverses_movement_id,created_by').eq('household_id',config.householdId).order('movement_date',{ascending:false}).limit(1500),
  sb.from('pfc_account_transfers').select('id,from_account_id,to_account_id,amount,transferred_on,note,reversed_at').eq('household_id',config.householdId).order('transferred_on',{ascending:false}).limit(200),
- sb.from('pfc_account_audit').select('id,action,created_at').eq('household_id',config.householdId).order('created_at',{ascending:false}).limit(12),
+ auditQuery(),
  sb.rpc('pfc509_account_balances',{p_household:config.householdId})
 ]);for(const v of [a,m,t,h,b])if(v.error)throw v.error;if(req!==requestId||sessionUser!==user.id)return;
-accounts=a.data||[];movements=m.data||[];transfers=t.data||[];audit=h.data||[];serverBalances=new Map((b.data||[]).map(x=>[x.account_id,Number(x.current_balance)]));render();status('Dados atualizados.');
+accounts=a.data||[];movements=m.data||[];transfers=t.data||[];audit=h.data||[];auditTotal=h.count||0;serverBalances=new Map((b.data||[]).map(x=>[x.account_id,Number(x.current_balance)]));render();status('Dados atualizados.');
 }catch(e){if(req===requestId)status('Erro ao consultar contas: '+(e.message||String(e)),true);}}
 function optionList(sel,opts,placeholder){if(!sel)return;const prev=sel.value;sel.replaceChildren();if(placeholder){const op=new Option(placeholder,'');sel.add(op);}opts.forEach(a=>sel.add(new Option(acctName(a),a.id)));if([...sel.options].some(x=>x.value===prev))sel.value=prev;}
 function render(){const family=accounts.filter(a=>a.scope==='family'),personal=accounts.filter(a=>a.scope==='personal');$('bank509FamilyTotal').textContent=brl(family.reduce((s,a)=>s+balance(a),0));$('bank509PersonalTotal').textContent=brl(personal.reduce((s,a)=>s+balance(a),0));$('bank509AccountCount').textContent=String(accounts.length);
@@ -49,7 +115,7 @@ const eligible=accounts.filter(a=>a.active);for(const id of ['bank509MovementAcc
 const filter=$('bank509Filter')?.value||'';const visible=movements.filter(m=>!filter||m.account_id===filter);
 $('bank509Movements').innerHTML=visible.length?visible.slice(0,100).map(m=>{const a=accounts.find(a=>a.id===m.account_id);const own=m.created_by===sessionUser;const reversible=own&&(m.kind==='credit'||m.kind==='debit')&&!movements.some(x=>x.reverses_movement_id===m.id);const signed=Number(m.amount_delta)>=0;return `<tr><td>${esc(m.movement_date)}</td><td>${esc(a?acctName(a):'Conta')}</td><td>${esc(m.description)}<small>${esc(m.category||m.kind)}</small></td><td class="right ${signed?'amount-in':'amount-out'}">${signed?'+':'−'} ${brl(Math.abs(Number(m.amount_delta)))}</td><td>${reversible?`<button type="button" class="outline-btn bank509-mini" data-bank-reverse="${m.id}">Estornar</button>`:''}</td></tr>`;}).join(''):'<tr><td colspan="5">Nenhuma movimentação.</td></tr>';
 $('bank509Transfers').innerHTML=transfers.length?transfers.slice(0,50).map(t=>{const f=accounts.find(a=>a.id===t.from_account_id),to=accounts.find(a=>a.id===t.to_account_id);return `<tr><td>${esc(t.transferred_on)}</td><td>${esc(f?acctName(f):'Conta de origem')}</td><td>${esc(to?acctName(to):'Conta de destino')}</td><td class="right">${brl(t.amount)}</td><td>${t.reversed_at?'Estornado':`<button class="outline-btn bank509-mini" type="button" data-bank-transfer-reverse="${t.id}">Estornar</button>`}</td></tr>`;}).join(''):'<tr><td colspan="5">Nenhum PIX registrado por você.</td></tr>';
-$('bank509Audit').textContent=audit.length?audit.map(a=>`${a.action} · ${new Date(a.created_at).toLocaleString('pt-BR')}`).join(' | '):'Nenhuma operação auditada nesta sessão.';
+renderAudit();
 }
 async function rpc(fn,args,success){if(busy)return;busy=true;status('Salvando operação…');try{const {error}=await sb.rpc(fn,args);if(error)throw error;await load();status(success);}catch(e){status('Não foi possível concluir: '+(e.message||String(e)),true);}finally{busy=false;}}
 function syncCustomBankField(){
@@ -88,6 +154,19 @@ await rpc('pfc509_transfer',{p_from:d.get('from_account_id'),p_to:d.get('to_acco
 $('bank509Movements')?.addEventListener('click',e=>{const btn=e.target.closest('[data-bank-reverse]');if(!btn)return;const reason=prompt('Motivo do estorno (mínimo de 5 caracteres):');if(!reason)return;void rpc('pfc509_reverse_movement',{p_movement:btn.dataset.bankReverse,p_reason:reason},'Movimentação estornada com registro de auditoria.');});
 $('bank509Transfers')?.addEventListener('click',e=>{const btn=e.target.closest('[data-bank-transfer-reverse]');if(!btn)return;const reason=prompt('Motivo do estorno do PIX (mínimo de 5 caracteres):');if(!reason)return;void rpc('pfc509_reverse_transfer',{p_transfer:btn.dataset.bankTransferReverse,p_reason:reason},'PIX estornado nas duas contas.');});
 $('bank509Filter')?.addEventListener('change',render);$('bank509Refresh')?.addEventListener('click',()=>void load());
+for(const [id,key] of [['bank509AuditMonth','month'],['bank509AuditYear','year'],['bank509AuditAction','action']]){
+ $(id)?.addEventListener('change',()=>{
+  auditFilter[key]=key==='year'?Number($(id).value):$(id).value;
+  auditFilter.page=0;void refreshAudit();
+ });
+}
+$('bank509AuditPrev')?.addEventListener('click',()=>{
+ if(auditFilter.page===0)return;auditFilter.page--;void refreshAudit();
+});
+$('bank509AuditNext')?.addEventListener('click',()=>{
+ if((auditFilter.page+1)*AUDIT_PAGE_SIZE>=auditTotal)return;auditFilter.page++;void refreshAudit();
+});
+initializeAuditFilters();
 window.addEventListener('pfc:ready',()=>{for(const id of ['bank509OpeningDate','bank509MovementDate','bank509TransferDate'])if($(id))$(id).value=localDate();void load();});
 window.addEventListener('pfc:navigate',e=>{if(e.detail?.view==='bank-accounts')void load();});
 sb?.auth?.onAuthStateChange(event=>{if(event==='SIGNED_OUT')clear();});
