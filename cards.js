@@ -12,6 +12,35 @@ const monthEnd=(y,m)=>new Date(y,m+1,0).getDate();
 const safeDay=(y,m,day)=>Math.min(day,monthEnd(y,m));
 const shiftMonth=(y,m,count)=>{const d=new Date(y,m+count,1);return [d.getFullYear(),d.getMonth()]};
 let cards=[], purchases=[], installments=[], invoicePayments=[], paymentReversals=[], invoiceAdjustments=[], adjustmentReversals=[], currentUser=null;
+// PFC 5.0.22 - os filtros se aplicam APENAS ao cadastro de compras,
+// pela data em que a compra foi feita. Nunca filtram faturas, limite ou alertas.
+const purchasePeriod={month:two(new Date().getMonth()+1),year:String(new Date().getFullYear()),card:'all'};
+function purchasePeriodMatches(p){
+ const date=String(p.purchased_on||'');
+ return date.slice(0,4)===purchasePeriod.year
+  &&(purchasePeriod.month==='all'||date.slice(5,7)===purchasePeriod.month)
+  &&(purchasePeriod.card==='all'||p.card_id===purchasePeriod.card);
+}
+function syncPurchaseFilterControls(){
+ const year=el('cardPurchaseYear'),month=el('cardPurchaseMonth'),card=el('cardPurchaseCard');
+ if(!year||!month||!card)return;
+ const current=String(new Date().getFullYear());
+ const years=[...new Set([current,...purchases.map(p=>String(p.purchased_on||'').slice(0,4)).filter(y=>/^\d{4}$/.test(y))])].sort((a,b)=>Number(b)-Number(a));
+ year.innerHTML=years.map(y=>`<option value="${escape(y)}">${escape(y)}</option>`).join('');
+ if(!years.includes(purchasePeriod.year))purchasePeriod.year=current;
+ year.value=purchasePeriod.year;
+ month.value=purchasePeriod.month;
+ const validCards=cards.map(c=>c.id);
+ if(purchasePeriod.card!=='all'&&!validCards.includes(purchasePeriod.card))purchasePeriod.card='all';
+ card.innerHTML='<option value="all">Todos os cartões</option>'+cards.map(c=>`<option value="${escape(c.id)}">${escape(c.label)}</option>`).join('');
+ card.value=purchasePeriod.card;
+}
+function updatePurchaseCounter(visible,total){
+ const counter=el('cardPurchaseCount');if(!counter)return;
+ const period=purchasePeriod.month==='all'?'ano inteiro':new Date(Number(purchasePeriod.year),Number(purchasePeriod.month)-1,1).toLocaleDateString('pt-BR',{month:'long'});
+ counter.textContent=`${visible} ${visible===1?'compra encontrada':'compras encontradas'} em ${period} de ${purchasePeriod.year}${purchasePeriod.card==='all'?'':' no cartão selecionado'} · ${total} no histórico`;
+}
+
 // Limite usado = parcelas registradas ainda não quitadas (inclusive futuras).
 function usedCentsByCard(){
  const purchaseToCard=new Map(purchases.map(p=>[p.id,p.card_id]));
@@ -121,9 +150,13 @@ function render(){
  for(const button of list.querySelectorAll('[data-edit-card]')) button.addEventListener('click',()=>editCard(button.dataset.editCard));
  for(const button of list.querySelectorAll('[data-delete-card]')) button.addEventListener('click',()=>deleteUnusedCard(button.dataset.deleteCard));
  const cardMap=new Map(cards.map(c=>[c.id,c]));
+ syncPurchaseFilterControls();
+ // Filtro visual por data da COMPRA; demais cálculos usam todos os registros.
+ const visiblePurchases=purchases.filter(purchasePeriodMatches);
+ updatePurchaseCounter(visiblePurchases.length,purchases.length);
  // Compras agrupadas pelo cartão, sem alterar registros no banco.
  const groupedPurchases=new Map();
- for(const p of purchases){const key=p.card_id;if(!groupedPurchases.has(key))groupedPurchases.set(key,[]);groupedPurchases.get(key).push(p)}
+ for(const p of visiblePurchases){const key=p.card_id;if(!groupedPurchases.has(key))groupedPurchases.set(key,[]);groupedPurchases.get(key).push(p)}
  const cardIds=[...groupedPurchases.keys()].sort((a,b)=>String(cardMap.get(a)?.label||'').localeCompare(String(cardMap.get(b)?.label||''),'pt-BR'));
  el('cardPurchaseRows').innerHTML=cardIds.map(cardId=>{
   const group=groupedPurchases.get(cardId),card=cardMap.get(cardId);
@@ -142,7 +175,7 @@ function render(){
    return `<tr><td><strong class="pfc-purchase-name">${escape(p.description)}</strong></td><td>${escape(card?.label||'Cartão')}</td><td>${brDate(p.purchased_on)}</td><td><span class="pfc-installment-badge">${Number(p.installment_count)}x</span></td><td><span class="pfc-scope ${p.expense_scope==='common'?'is-common':'is-individual'}">${p.expense_scope==='common'?'Comum':'Individual'}</span></td><td class="right pfc-purchase-amount">${fmtMoney(p.total_amount)}</td><td>${action}</td></tr>`;
   }).join('');
   return header+rows;
- }).join('')||'<tr><td colspan="7">Nenhuma compra cadastrada.</td></tr>';
+ }).join('')||'<tr><td colspan="7" class="pfc522-empty">Nenhuma compra encontrada no período selecionado. Escolha outro mês ou Ano inteiro.</td></tr>';
  for(const btn of el('cardPurchaseRows').querySelectorAll('[data-delete-purchase]')){
   btn.addEventListener('click',()=>deletePurchaseSafe(btn.dataset.deletePurchase,btn));
  }
@@ -509,6 +542,12 @@ async function onReady(){
  const {data:{user}}=await sb.auth.getUser();if(!user)return;
  currentUser=user;setStatus('');try{await fetchAll()}catch(e){setStatus('Falha ao carregar cartões: '+e.message)}
 }
+for(const [id,key] of [['cardPurchaseMonth','month'],['cardPurchaseYear','year'],['cardPurchaseCard','card']]){
+ const control=el(id);
+ if(control)control.addEventListener('change',()=>{purchasePeriod[key]=control.value;render()});
+}
+const resetPurchase=el('cardPurchaseCurrentMonth');
+if(resetPurchase)resetPurchase.addEventListener('click',()=>{const now=new Date();purchasePeriod.month=two(now.getMonth()+1);purchasePeriod.year=String(now.getFullYear());purchasePeriod.card='all';render()});
 el('addCardBtn').addEventListener('click',addCard);
 el('addPurchaseBtn').addEventListener('click',addPurchase);
 window.addEventListener('pfc:ready',onReady);

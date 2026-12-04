@@ -66,6 +66,7 @@
 #view-pockets .p510-pocket{border:1px solid #e5edf7;background:#f8fbff;border-radius:13px;padding:13px;margin-bottom:10px}
 @media(max-width:760px){#view-pockets .p520-filters{grid-template-columns:1fr 1fr}#view-pockets .p520-card{padding:18px}}
 @media(max-width:480px){#view-pockets .p520-filters{grid-template-columns:1fr}}
+
 /* PFC 5.0.21 - modernizacao localizada em Lancamentos */
 #view-transactions .p521-card{position:relative;border:1px solid #dde8f6;border-radius:20px;box-shadow:0 9px 28px rgba(26,55,96,.055);padding:24px;background:#fff;overflow:hidden}
 #view-transactions .p521-card:before{content:"";position:absolute;inset:0 0 auto;height:4px;background:linear-gradient(90deg,#477cda,#a5c9ff)}
@@ -106,6 +107,26 @@
 .p521-expense-help{font-size:.71rem;color:#61748b;margin:-8px 0 12px;line-height:1.5}
 @media(max-width:700px){#view-transactions .p521-card{padding:17px}#view-transactions .p521-card .panel-head{align-items:flex-start}#view-transactions #editPanel .pfc-correction-filters{padding:11px}#transactionForm.p521-form,#editForm.p521-form{padding:18px} .p521-form .form-row{grid-template-columns:1fr}}
 .p521-class-help{margin:-7px 0 13px;color:#247158;font-size:.75rem;line-height:1.45}.p521-class-help[hidden]{display:none!important}.p521-form select:disabled{color:#166044!important;background:#eef9f3!important;opacity:1!important}
+
+/* PFC 5.0.22 - refinamento visual de Cartões e faturas */
+#view-cards .cards-main{border-radius:18px;box-shadow:0 10px 28px rgba(19,43,79,.055);overflow:hidden}
+#view-cards .cards-main .panel-head{display:flex;gap:14px;align-items:center;justify-content:space-between;flex-wrap:wrap}
+#view-cards .cards-main .panel-head h2{letter-spacing:-.025em}
+#view-cards .cards-main .panel-head p{line-height:1.5}
+#view-cards .cards-main .table-scroll{border:1px solid rgba(117,139,166,.17);border-radius:13px;overflow:auto}
+#view-cards .cards-main table{margin:0}
+#view-cards .cards-main th{letter-spacing:.055em;font-size:.71rem}
+#view-cards .cards-main td{padding-top:12px;padding-bottom:12px}
+#view-cards .pfc522-purchase-toolbar{display:grid;grid-template-columns:minmax(150px,1fr) minmax(95px,.55fr) minmax(165px,1.2fr) auto;gap:12px;align-items:end;margin:16px 0 10px;padding:16px;border-radius:15px;background:linear-gradient(135deg,rgba(74,130,211,.085),rgba(74,130,211,.025));border:1px solid rgba(89,132,191,.16)}
+#view-cards .pfc522-purchase-toolbar label{display:grid;gap:6px;font-size:.8rem;font-weight:700;color:var(--muted,#64748b);min-width:0}
+#view-cards .pfc522-purchase-toolbar select{width:100%;min-height:42px;border-radius:10px;padding:8px 10px;background:var(--card,#fff);border:1px solid #cbd5e1;color:var(--text,#172a44);font:inherit}
+#view-cards .pfc522-purchase-toolbar button{min-height:42px;white-space:nowrap;border-radius:10px}
+#view-cards .pfc522-purchase-count{font-weight:700;font-size:.92rem;margin:0 0 4px}
+#view-cards .pfc522-purchase-hint{font-size:.82rem;color:var(--muted,#64748b);margin:0 0 14px;line-height:1.5}
+#view-cards .pfc522-empty{text-align:center;padding:25px 15px;color:#64748b}
+@media(max-width:850px){#view-cards .pfc522-purchase-toolbar{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:520px){#view-cards .pfc522-purchase-toolbar{grid-template-columns:1fr}#view-cards .cards-main .panel-head button{width:100%}}
+
 </style>
 </head>
 <body>
@@ -222,6 +243,20 @@
   </article>
   <article class="panel cards-main">
     <div class="panel-head"><div><h2>Compras parceladas</h2><p>As parcelas aparecem nas faturas previstas, sem entrar ainda no acerto familiar</p></div><button class="primary-btn" id="addPurchaseBtn" type="button">＋ Registrar compra</button></div>
+    <div class="pfc522-purchase-toolbar" role="group" aria-label="Filtros das compras parceladas">
+      <label>Mês da compra<select id="cardPurchaseMonth">
+        <option value="all">Ano inteiro</option>
+        <option value="01">Janeiro</option><option value="02">Fevereiro</option><option value="03">Março</option>
+        <option value="04">Abril</option><option value="05">Maio</option><option value="06">Junho</option>
+        <option value="07">Julho</option><option value="08">Agosto</option><option value="09">Setembro</option>
+        <option value="10">Outubro</option><option value="11">Novembro</option><option value="12">Dezembro</option>
+      </select></label>
+      <label>Ano<select id="cardPurchaseYear"></select></label>
+      <label>Cartão<select id="cardPurchaseCard"><option value="all">Todos os cartões</option></select></label>
+      <button type="button" class="outline-btn" id="cardPurchaseCurrentMonth">Mês atual</button>
+    </div>
+    <p id="cardPurchaseCount" class="pfc522-purchase-count" role="status" aria-live="polite">Carregando período...</p>
+    <p class="pfc522-purchase-hint">Filtro pela data da compra, não pelo vencimento das parcelas. Faturas, limites e alertas continuam considerando todo o histórico.</p>
     <div class="table-scroll"><table><thead><tr><th>COMPRA</th><th>CARTÃO</th><th>DATA</th><th>PARCELAS</th><th>TIPO</th><th class="right">VALOR TOTAL</th><th>AÇÕES</th></tr></thead><tbody id="cardPurchaseRows"></tbody></table></div>
   </article>
   <article class="panel cards-main">
@@ -461,7 +496,7 @@
    <div class="p46-subsection"><h3>Auditoria administrativa</h3><div id="p46Audit" class="p46-audit"></div></div>
   </article>
   <article class="panel p46-panel"><div class="p46-block-head"><span class="p46-block-icon">▤</span><div><h2>Dados e importação</h2><p>Leitura e conferência de planilhas existentes.</p></div></div><label class="upload-btn">Selecionar arquivo Excel<input type="file" id="workbookInput" accept=".xlsx,.xls" hidden></label><p id="importStatus" class="import-status">Aguardando arquivo .xlsx</p><p class="p46-note">A importação faz apenas a leitura inicial e não grava lançamentos automaticamente.</p></article>
-  <article class="panel p46-panel"><div class="p46-block-head"><span class="p46-block-icon">✓</span><div><h2>Segurança e sistema</h2><p>Sessão autenticada e sincronização familiar.</p></div></div><div class="p46-system-line"><span>Conexão Supabase</span><b id="p46Connection">Conectado</b></div><div class="p46-system-line"><span>Versão</span><b>5.0.21</b></div><div class="p46-system-line"><span>Seu papel</span><b id="p46RoleLabel">Membro</b></div><p class="p46-note">Permissões administrativas são verificadas novamente no banco. Não coloque chaves secretas no GitHub.</p></article>
+  <article class="panel p46-panel"><div class="p46-block-head"><span class="p46-block-icon">✓</span><div><h2>Segurança e sistema</h2><p>Sessão autenticada e sincronização familiar.</p></div></div><div class="p46-system-line"><span>Conexão Supabase</span><b id="p46Connection">Conectado</b></div><div class="p46-system-line"><span>Versão</span><b>5.0.22</b></div><div class="p46-system-line"><span>Seu papel</span><b id="p46RoleLabel">Membro</b></div><p class="p46-note">Permissões administrativas são verificadas novamente no banco. Não coloque chaves secretas no GitHub.</p></article>
  </div>
 </section>
     </section>
@@ -476,7 +511,7 @@
 <div class="form-row"><label>Categoria<select name="category" id="ppcCategory" required></select></label><label>Data<input name="entry_date" type="date" required /></label></div>
 <label>Observações (privadas)<input name="notes" maxlength="500" placeholder="Opcional" /></label>
 <div class="modal-actions"><button type="button" class="outline-btn" id="ppcModalCancel">Cancelar</button><button type="submit" class="primary-btn" id="ppcSubmit">Salvar</button></div></form></div>
-<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script><script src="config.js?v=511"></script><script src="https://cdn.jsdelivr.net/npm/chart.js"></script><script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script><script src="app.js?v=515flow1"></script><script src="cards.js?v=513prod1"></script><script src="reports.js?v=511"></script><script src="corrections.js?v=517filter1"></script><script src="settlement_cancel.js?v=511"></script><script src="recurring.js?v=511"></script><script src="admin.js?v=511"></script><script src="ppc.js?v=514a"></script><script src="payroll.js?v=516prod1"></script><script src="personal_cards.js?v=513h7d"></script><script src="ppc_dashboard_508.js?v=511"></script><script src="bank_accounts_509.js?v=519statement1"></script><script src="pockets_510.js?v=520pockets1"></script>
-<!-- UI da receita centralizada na 5.0.21; evita listeners duplicados. -->
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script><script src="config.js?v=511"></script><script src="https://cdn.jsdelivr.net/npm/chart.js"></script><script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script><script src="app.js?v=515flow1"></script><script src="cards.js?v=522purchase1"></script><script src="reports.js?v=511"></script><script src="corrections.js?v=517filter1"></script><script src="settlement_cancel.js?v=511"></script><script src="recurring.js?v=511"></script><script src="admin.js?v=511"></script><script src="ppc.js?v=514a"></script><script src="payroll.js?v=516prod1"></script><script src="personal_cards.js?v=513h7d"></script><script src="ppc_dashboard_508.js?v=511"></script><script src="bank_accounts_509.js?v=519statement1"></script><script src="pockets_510.js?v=520pockets1"></script>
+<!-- UI da receita centralizada na 5.0.21 para evitar listeners duplicados. -->
 <script src="pfc521_launch_ui.js?v=521prod1"></script>
 </body></html>
