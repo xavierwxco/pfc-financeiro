@@ -13,7 +13,7 @@ function getRows(year){
   const these=tx.filter(t=>t.date?.slice(0,7)===month);
   const incoming=these.filter(t=>t.type==='income').reduce((s,t)=>s+cents(t.amount),0);
   const expenses=these.filter(t=>t.type==='expense').reduce((s,t)=>s+cents(t.amount),0);
-  const common=these.filter(t=>t.type==='expense'&&t.expenseScope==='common');
+  const common=tx.filter(t=>t.type==='expense'&&t.expenseScope==='common'&&(t.settlementDate||t.date)?.slice(0,7)===month);
   const total=common.reduce((s,t)=>s+cents(t.amount),0);
   const x=common.filter(t=>t.owner==='Xavier').reduce((s,t)=>s+cents(t.amount),0);
   const t=total-x;
@@ -26,7 +26,7 @@ function getRows(year){
 function availableYears(){
  const {tx=[],transfers=[]}=window.PFC_REPORT_DATA||{};
  const ys=new Set([new Date().getFullYear()]);
- tx.forEach(t=>{const y=Number(t.date?.slice(0,4));if(y>=2000&&y<=2100)ys.add(y)});
+ tx.forEach(t=>{for(const date of [t.date,t.settlementDate]){const y=Number(date?.slice(0,4));if(y>=2000&&y<=2100)ys.add(y)}});
  transfers.forEach(t=>{const y=Number(t.settlement_period?.slice(0,4));if(y>=2000&&y<=2100)ys.add(y)});
  return [...ys].sort((a,b)=>b-a);
 }

@@ -108,7 +108,16 @@
 @media(max-width:700px){#view-transactions .p521-card{padding:17px}#view-transactions .p521-card .panel-head{align-items:flex-start}#view-transactions #editPanel .pfc-correction-filters{padding:11px}#transactionForm.p521-form,#editForm.p521-form{padding:18px} .p521-form .form-row{grid-template-columns:1fr}}
 .p521-class-help{margin:-7px 0 13px;color:#247158;font-size:.75rem;line-height:1.45}.p521-class-help[hidden]{display:none!important}.p521-form select:disabled{color:#166044!important;background:#eef9f3!important;opacity:1!important}
 
-/* PFC 5.0.22 - refinamento visual de Cartões e faturas */
+/* PFC 5.0.23 - integração PPC / 50/50 - homologação */
+ #view-ppc .p523-integration{border:1px solid #c9dbf8;border-radius:17px;background:#f8fbff;box-shadow:0 8px 26px rgba(20,47,90,.045);margin-bottom:15px;padding:21px}
+ #view-ppc .p523-integration[hidden]{display:none!important}
+ #view-ppc .p523-integration h3{font-size:1.03rem;margin:0 0 9px}
+ #view-ppc .p523-integration label{display:block;font-weight:700;font-size:.83rem;margin:12px 0}
+ #view-ppc .p523-integration select{display:block;width:100%;max-width:100%;min-height:40px;margin-top:7px;border-radius:9px;border:1px solid #cbd5e1;padding:8px}
+ #view-ppc .p523-actions{display:flex;gap:9px;flex-wrap:wrap;margin:12px 0}
+ #view-ppc .p523-link-btn{border:1px solid #93b5ec;border-radius:8px;background:#eef5ff;color:#28569d;padding:7px 10px;font-weight:700}
+ #view-ppc .p523-linked{display:block;color:#166a51;font-weight:700;margin:8px 0}
+ /* PFC 5.0.22 - refinamento visual de Cartões e faturas */
 #view-cards .cards-main{border-radius:18px;box-shadow:0 10px 28px rgba(19,43,79,.055);overflow:hidden}
 #view-cards .cards-main .panel-head{display:flex;gap:14px;align-items:center;justify-content:space-between;flex-wrap:wrap}
 #view-cards .cards-main .panel-head h2{letter-spacing:-.025em}
@@ -194,7 +203,7 @@
           </div>
           <p class="pfc-rec-dash-note" id="pfcRecStatus">Contas ativas e não pagas; desativadas não entram nesta previsão.</p>
         </section>
-        <section class="panel ppc-family-dash"><div class="panel-head"><div><h2>PPC · Compartilhado com a família</h2><p>Movimentações pessoais autorizadas · apenas informativas · fora do acerto 50/50</p></div><button type="button" class="outline-btn" id="ppcDashRefresh">Atualizar</button></div><div class="table-scroll"><table><thead><tr><th>DATA</th><th>DESCRIÇÃO</th><th>ORIGEM</th><th>TIPO / CATEGORIA</th><th class="right">VALOR</th></tr></thead><tbody id="ppcDashRows"><tr><td colspan="5">Carregando compartilhamentos…</td></tr></tbody></table></div></section>
+        <section class="panel ppc-family-dash"><div class="panel-head"><div><h2>PPC · Compartilhado com a família</h2><p>Movimentações autorizadas · compartilhar visualização não inclui automaticamente no 50/50</p></div><button type="button" class="outline-btn" id="ppcDashRefresh">Atualizar</button></div><div class="table-scroll"><table><thead><tr><th>DATA</th><th>DESCRIÇÃO</th><th>ORIGEM</th><th>TIPO / CATEGORIA</th><th class="right">VALOR</th></tr></thead><tbody id="ppcDashRows"><tr><td colspan="5">Carregando compartilhamentos…</td></tr></tbody></table></div></section>
         <div class="dashboard-grid"><article class="panel chart-panel"><div class="panel-head"><div><h2 id="pfcFlowTitle">Fluxo financeiro</h2><p id="pfcFlowSubtitle">Receitas e despesas ao longo do ano</p></div><span class="legend"><i class="legend-income"></i> Receitas <i class="legend-expense"></i> Despesas</span></div><div class="chart-wrap"><canvas id="flowChart"></canvas></div></article>
           <article class="panel category-panel"><div class="panel-head"><div><h2>Despesas por categoria</h2><p>Distribuição dos gastos</p></div><button class="text-btn" data-go="reports">Ver relatório →</button></div><div class="category-chart-layout"><div class="donut-wrap"><canvas id="categoryChart"></canvas><div class="donut-center"><b id="categoryTotal">R$ 0,00</b><small>Total</small></div></div><div class="category-legend" id="categoryLegend"></div></div></article>
         </div>
@@ -339,7 +348,7 @@
 </section>
 
       <section class="view" id="view-ppc" aria-labelledby="ppcSectionTitle">
-        <div class="ppc-heading"><div><h2 id="ppcSectionTitle">Minha carteira pessoal</h2><p>Sua carteira é privada por padrão. Você escolhe quais lançamentos compartilhar com a família, sem alterar o acerto 50/50.</p></div><button type="button" id="ppcNewButton" class="primary-btn">＋ Novo lançamento pessoal</button></div>
+        <div class="ppc-heading"><div><h2 id="ppcSectionTitle">Minha carteira pessoal</h2><p>Sua carteira é privada por padrão. Você escolhe quais lançamentos compartilhar com a família, com opções separadas para visualização e acerto 50/50.</p></div><button type="button" id="ppcNewButton" class="primary-btn">＋ Novo lançamento pessoal</button></div>
         <div id="ppcMessage" class="ppc-feedback" role="status" aria-live="polite"></div>
         <article class="panel ppc508-summary">
         <div class="ppc-toolbar"><div><h3>Dashboard pessoal consolidado</h3><p>Consumo e caixa separados, com categorias conciliadas sem duplicidade.</p></div>
@@ -351,8 +360,16 @@
        </article>
         <div class="ppc-metrics"><article><small>Receitas pessoais no mês</small><strong id="ppcIncome">R$ 0,00</strong></article><article><small>Despesas pessoais no mês</small><strong id="ppcExpense">R$ 0,00</strong></article><article><small>Saldo pessoal no mês</small><strong id="ppcBalance">R$ 0,00</strong></article></div>
         <article class="panel pc-ppc-insights" id="pcWalletInsights"><div class="ppc-toolbar"><div><h3>Gastos de cartões pessoais por categoria</h3><p>Compras dos seus cartões no mês. Informativo: não compõe o saldo pessoal acima.</p></div></div><div class="pc-insights-content"><strong id="pcWalletPurchasesTotal">R$ 0,00</strong><div id="pcWalletCategories" class="pc-compact-categories">Sem compras pessoais neste período.</div></div><p class="pc-help">Para evitar duplicidade, os valores de cartão não são somados automaticamente às despesas manuais PPC. Confira os lançamentos antes de consolidar.</p></article>
-        <article class="panel"><div class="ppc-toolbar"><h3>Minhas movimentações</h3><label for="ppcPeriod">Período <input type="month" id="ppcPeriod"></label></div><div class="table-scroll"><table><thead><tr><th>DATA</th><th>DESCRIÇÃO</th><th>TIPO / CATEGORIA</th><th class="right">VALOR</th><th>VISIBILIDADE / AÇÕES</th></tr></thead><tbody id="ppcRows"><tr><td colspan="5">Aguardando acesso à carteira…</td></tr></tbody></table></div></article>
-        <article class="panel ppc-family-shares"><div class="ppc-toolbar"><div><h3>Compartilhamentos da família</h3><p>Somente lançamentos autorizados por Xavier ou Talita · não entram no acerto 50/50</p></div><button type="button" class="outline-btn" id="ppcRefreshShares">Atualizar</button></div><p id="ppcShareStatus" role="status" class="ppc-private-note"></p><div class="table-scroll"><table><thead><tr><th>DATA</th><th>DESCRIÇÃO</th><th>QUEM COMPARTILHOU</th><th>CATEGORIA / TIPO</th><th class="right">VALOR</th></tr></thead><tbody id="ppcFamilyRows"><tr><td colspan="5">Carregando compartilhamentos autorizados…</td></tr></tbody></table></div></article>
+        <article class="panel p523-integration" id="p523LinkPanel" hidden>
+ <h3>Incluir despesa PPC no acerto 50/50</h3>
+ <p id="p523LinkSummary"></p>
+ <p id="p523LinkHint" class="ppc-private-note"></p>
+ <label>Como registrar no acerto<select id="p523LinkExisting"><option value="">Criar despesa comum nova</option></select></label>
+ <div class="p523-actions"><button type="button" class="primary-btn" id="p523LinkConfirm">Confirmar inclusão no 50/50</button><button type="button" class="outline-btn" id="p523LinkCancel">Cancelar</button></div>
+ <p class="ppc-private-note">O valor permanece debitado uma única vez na carteira PPC. Lançamentos vinculados ficam protegidos contra edição e exclusão direta.</p>
+ </article>
+ <article class="panel"><div class="ppc-toolbar"><h3>Minhas movimentações</h3><label for="ppcPeriod">Período <input type="month" id="ppcPeriod"></label></div><div class="table-scroll"><table><thead><tr><th>DATA</th><th>DESCRIÇÃO</th><th>TIPO / CATEGORIA</th><th class="right">VALOR</th><th>VISIBILIDADE / AÇÕES</th></tr></thead><tbody id="ppcRows"><tr><td colspan="5">Aguardando acesso à carteira…</td></tr></tbody></table></div></article>
+        <article class="panel ppc-family-shares"><div class="ppc-toolbar"><div><h3>Compartilhamentos da família</h3><p>Somente lançamentos autorizados · compartilhar não inclui automaticamente no 50/50</p></div><button type="button" class="outline-btn" id="ppcRefreshShares">Atualizar</button></div><p id="ppcShareStatus" role="status" class="ppc-private-note"></p><div class="table-scroll"><table><thead><tr><th>DATA</th><th>DESCRIÇÃO</th><th>QUEM COMPARTILHOU</th><th>CATEGORIA / TIPO</th><th class="right">VALOR</th></tr></thead><tbody id="ppcFamilyRows"><tr><td colspan="5">Carregando compartilhamentos autorizados…</td></tr></tbody></table></div></article>
         <article class="panel ppc-payroll" id="ppcPayrollSection">
           <div class="ppc-toolbar"><div><h3>Contracheque inteligente</h3><p>Competência e pagamento separados · histórico fechado não é recalculado</p></div><button type="button" class="outline-btn" id="payrollRefresh">Atualizar</button></div>
           <div id="payrollMessage" class="ppc-feedback" role="status"></div>
@@ -386,7 +403,7 @@
           </div>
           <div class="payroll-card payroll-reports"><h3>Relatório de rubricas do contracheque</h3><div class="form-row"><label>Filtro<input type="month" id="payrollReportMonth"></label><label>Ano<input type="number" id="payrollReportYear" min="2000" max="2100"></label></div><div class="payroll-grid"><div><h4>Competência escolhida por categoria</h4><canvas id="payrollMonthChart" height="180"></canvas></div><div><h4>Acumulado anual por categoria</h4><canvas id="payrollYearChart" height="180"></canvas></div></div><p class="ppc-private-note">Gráficos de rubricas por competência, com as mesmas categorias ativas da carteira para novos contracheques. Descontos em folha são analíticos: não geram novas despesas nem reduzem novamente o saldo PPC. Receitas e despesas efetivas da carteira permanecem no resumo mensal.</p></div>
         </article>
-        <p class="ppc-private-note">🔒 Privacidade: só os lançamentos marcados como compartilhados ficam visíveis para a família. Esse compartilhamento é informativo e NÃO altera receitas, despesas ou acerto 50/50 do PFC. Importação de registros antigos ainda não está habilitada.</p>
+        <p class="ppc-private-note">🔒 Privacidade: só os lançamentos marcados como compartilhados ficam visíveis para a família. Compartilhar visualização não altera o acerto; apenas a ação independente Incluir no 50/50 pode criar ou vincular uma despesa comum. Importação de registros antigos ainda não está habilitada.</p>
       </section>
       
 <section class="view" id="view-bank-accounts">
@@ -496,7 +513,7 @@
    <div class="p46-subsection"><h3>Auditoria administrativa</h3><div id="p46Audit" class="p46-audit"></div></div>
   </article>
   <article class="panel p46-panel"><div class="p46-block-head"><span class="p46-block-icon">▤</span><div><h2>Dados e importação</h2><p>Leitura e conferência de planilhas existentes.</p></div></div><label class="upload-btn">Selecionar arquivo Excel<input type="file" id="workbookInput" accept=".xlsx,.xls" hidden></label><p id="importStatus" class="import-status">Aguardando arquivo .xlsx</p><p class="p46-note">A importação faz apenas a leitura inicial e não grava lançamentos automaticamente.</p></article>
-  <article class="panel p46-panel"><div class="p46-block-head"><span class="p46-block-icon">✓</span><div><h2>Segurança e sistema</h2><p>Sessão autenticada e sincronização familiar.</p></div></div><div class="p46-system-line"><span>Conexão Supabase</span><b id="p46Connection">Conectado</b></div><div class="p46-system-line"><span>Versão</span><b>5.0.22</b></div><div class="p46-system-line"><span>Seu papel</span><b id="p46RoleLabel">Membro</b></div><p class="p46-note">Permissões administrativas são verificadas novamente no banco. Não coloque chaves secretas no GitHub.</p></article>
+  <article class="panel p46-panel"><div class="p46-block-head"><span class="p46-block-icon">✓</span><div><h2>Segurança e sistema</h2><p>Sessão autenticada e sincronização familiar.</p></div></div><div class="p46-system-line"><span>Conexão Supabase</span><b id="p46Connection">Conectado</b></div><div class="p46-system-line"><span>Versão</span><b>5.0.23 — HOMOLOGAÇÃO</b></div><div class="p46-system-line"><span>Seu papel</span><b id="p46RoleLabel">Membro</b></div><p class="p46-note">Permissões administrativas são verificadas novamente no banco. Não coloque chaves secretas no GitHub.</p></article>
  </div>
 </section>
     </section>
@@ -511,7 +528,7 @@
 <div class="form-row"><label>Categoria<select name="category" id="ppcCategory" required></select></label><label>Data<input name="entry_date" type="date" required /></label></div>
 <label>Observações (privadas)<input name="notes" maxlength="500" placeholder="Opcional" /></label>
 <div class="modal-actions"><button type="button" class="outline-btn" id="ppcModalCancel">Cancelar</button><button type="submit" class="primary-btn" id="ppcSubmit">Salvar</button></div></form></div>
-<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script><script src="config.js?v=511"></script><script src="https://cdn.jsdelivr.net/npm/chart.js"></script><script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script><script src="app.js?v=515flow1"></script><script src="cards.js?v=522purchase1"></script><script src="reports.js?v=511"></script><script src="corrections.js?v=517filter1"></script><script src="settlement_cancel.js?v=511"></script><script src="recurring.js?v=511"></script><script src="admin.js?v=511"></script><script src="ppc.js?v=514a"></script><script src="payroll.js?v=516prod1"></script><script src="personal_cards.js?v=513h7d"></script><script src="ppc_dashboard_508.js?v=511"></script><script src="bank_accounts_509.js?v=519statement1"></script><script src="pockets_510.js?v=520pockets1"></script>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script><script src="config.js?v=511"></script><script src="https://cdn.jsdelivr.net/npm/chart.js"></script><script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script><script src="app.js?v=523competencia121"></script><script src="cards.js?v=522purchase1"></script><script src="reports.js?v=523competencia121"></script><script src="corrections.js?v=517filter1"></script><script src="settlement_cancel.js?v=511"></script><script src="recurring.js?v=511"></script><script src="admin.js?v=511"></script><script src="ppc.js?v=523stage1"></script><script src="payroll.js?v=516prod1"></script><script src="personal_cards.js?v=513h7d"></script><script src="ppc_dashboard_508.js?v=511"></script><script src="bank_accounts_509.js?v=519statement1"></script><script src="pockets_510.js?v=520pockets1"></script>
 <!-- UI da receita centralizada na 5.0.21 para evitar listeners duplicados. -->
-<script src="pfc521_launch_ui.js?v=521prod1"></script>
+<script src="pfc521_launch_ui.js?v=521stage2"></script>
 </body></html>

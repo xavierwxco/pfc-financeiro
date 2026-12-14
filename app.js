@@ -1,6 +1,6 @@
 (()=>{'use strict';
 const C=window.PFC_CONFIG;
-// Protecao de producao: nao conecta em projeto de homologacao ou desconhecido.
+// Barreira de ambiente: bloqueia inicializacao se algo nao for da producao.
 const PFC_PRODUCTION_REF='sbgtdczxaybvtlnusoms';
 const productionUrl='https://'+PFC_PRODUCTION_REF+'.supabase.co';
 const memberIds=Object.keys(C?.members||{});
@@ -15,8 +15,8 @@ const productionReady=C?.supabaseUrl===productionUrl
   && Object.values(C.members).includes('Xavier') && Object.values(C.members).includes('Talita');
 if(!productionReady){
   const el=document.getElementById('pfc-loading');
-  if(el){el.style.display='grid';el.textContent='PFC BLOQUEADO: verifique exclusivamente a configuracao publica de PRODUCAO em config.js. Nao use chaves ou IDs de homologacao.';}
-  throw new Error('Configuracao de producao ausente ou invalida. Aplicativo bloqueado sem conexao de banco.');
+  if(el){el.style.display='grid';el.textContent='PRODUCAO BLOQUEADA: configuracao invalida ou ambiente incorreto.';}
+  throw new Error('Configuracao de producao ausente ou invalida. Aplicativo bloqueado.');
 }
 const sb=window.supabase.createClient(C.supabaseUrl,C.supabaseKey),$=id=>document.getElementById(id);
 window.PFC_SB=sb;
@@ -65,7 +65,7 @@ async function load(){
  const [reversalsResult,allocResult,recurringVoidsResult,categoriesResult,aliasesResult]=await Promise.all([
   sb.from('invoice_payment_reversals').select('invoice_payment_id').eq('household_id',C.householdId),
   sb.from('invoice_payment_allocations').select('id,invoice_payment_id').eq('household_id',C.householdId),
-  sb.from('recurring_payments').select('transaction_id,reversed_at').eq('household_id',C.householdId).not('reversed_at','is',null),
+  sb.from('recurring_payments').select('transaction_id,period_month,reversed_at').eq('household_id',C.householdId),
   sb.from('pfc_categories').select('id,kind,name').eq('household_id',C.householdId),
   sb.from('pfc_category_aliases').select('kind,alias,category_id').eq('household_id',C.householdId)
  ]);
@@ -74,13 +74,25 @@ async function load(){
  const newNames=new Map((categoriesResult.data||[]).map(c=>[c.id,c.name]));const oldNames=new Map((aliasesResult.data||[]).map(a=>[a.kind+'|'+a.alias,newNames.get(a.category_id)]));
  const reversedPayments=new Set((reversalsResult.data||[]).map(v=>v.invoice_payment_id));
  const voidAllocations=new Set((allocResult.data||[]).filter(a=>reversedPayments.has(a.invoice_payment_id)).map(a=>a.id));
- const voidRecurringTransactions=new Set((recurringVoidsResult.data||[]).map(p=>p.transaction_id));
- tx=(data||[]).filter(t=>!t.cancelled_at&&(!t.invoice_payment_allocation_id||!voidAllocations.has(t.invoice_payment_allocation_id))&&!voidRecurringTransactions.has(t.id)).map(t=>({id:t.id,owner:C.members[t.person_user_id]||'Membro',type:t.type,description:t.description,category:oldNames.get(t.type+'|'+t.category)||(t.category||'Outros'),date:t.transaction_date,amount:Number(t.amount),expenseScope:t.expense_scope||'individual',account:t.payment_method||'Conta / cartão'}));
+ const recurringPaymentRows=recurringVoidsResult.data||[];
+ const voidRecurringTransactions=new Set(recurringPaymentRows.filter(p=>p.reversed_at!==null).map(p=>p.transaction_id));
+ // Apenas para o Acerto 50/50 e as colunas de rateio dos Relatorios.
+ // Data do pagamento, Dashboard, Extrato e carteira pessoal permanecem intactos.
+ const recurringCompetence=new Map();
+ for(const p of recurringPaymentRows){
+  if(p.reversed_at!==null)continue;
+  if(!/^\d{4}-(0[1-9]|1[0-2])-01$/.test(p.period_month||''))
+   throw new Error('Competencia de recorrencia invalida. Acerto 50/50 nao pode ser calculado.');
+  if(recurringCompetence.has(p.transaction_id))
+   throw new Error('Pagamento recorrente duplicado para o mesmo lancamento. Acerto bloqueado.');
+  recurringCompetence.set(p.transaction_id,p.period_month);
+ }
+ tx=(data||[]).filter(t=>!t.cancelled_at&&(!t.invoice_payment_allocation_id||!voidAllocations.has(t.invoice_payment_allocation_id))&&!voidRecurringTransactions.has(t.id)).map(t=>({id:t.id,owner:C.members[t.person_user_id]||'Membro',type:t.type,description:t.description,category:oldNames.get(t.type+'|'+t.category)||(t.category||'Outros'),date:t.transaction_date,settlementDate:recurringCompetence.get(t.id)||t.transaction_date,amount:Number(t.amount),expenseScope:t.expense_scope||'individual',account:t.payment_method||'Conta / cartão'}));
  window.PFC_REPORT_DATA={tx,transfers};
 }
 async function save(t){const payerId=Object.entries(C.members).find(([,name])=>name===t.owner)?.[0];if(!payerId)throw new Error('Responsável não reconhecido.');const payload={household_id:C.householdId,created_by:user.id,person_user_id:payerId,description:t.description,category:t.category,transaction_date:t.date,type:t.type,amount:t.amount,expense_scope:t.type==='expense'?t.expenseScope:'individual',payment_method:'Conta corrente'};const {error}=await sb.from('transactions').insert(payload);if(error)throw error;await load();}
 function tableRow(t,mode){let base=`<td><div class="desc-cell"><span class="transaction-icon">◇</span>${esc(t.description)}</div></td>`;let value=`<td class="right ${t.type==='income'?'amount-in':'amount-out'}">${t.type==='income'?'+':'−'} ${brl(t.amount)}</td>`;if(mode==='recent')return `<tr>${base}<td>${esc(t.category)}</td><td>${fmt(t.date)}</td><td>${esc(t.owner)}</td>${value}</tr>`;if(mode==='extract')return `<tr><td>${fmt(t.date)}</td>${base}<td>${esc(t.category)}</td><td>${esc(t.account)}</td>${value}</tr>`;return `<tr>${base}<td>${esc(t.type==='income'?'Receita':'Despesa')}</td><td>${esc(t.category)}</td><td>${fmt(t.date)}</td><td>${esc(t.owner)}</td>${value}</tr>`;}
-function visibleTransactions(){const {month,year}=currentPeriod();if(activeView!=='dashboard'&&month==='all')return tx;return tx.filter(t=>t.date.slice(0,4)===String(year)&&(month==='all'||t.date.slice(5,7)===month));}
+function visibleTransactions(){const {month,year}=currentPeriod();return tx.filter(t=>t.date.slice(0,4)===String(year)&&(month==='all'||t.date.slice(5,7)===month));}
  function render(){const visible=visibleTransactions();const sorted=[...visible].sort((a,b)=>b.date.localeCompare(a.date));$('recentRows').innerHTML=sorted.slice(0,5).map(t=>tableRow(t,'recent')).join('')||'<tr><td colspan="5">Nenhum lançamento cadastrado.</td></tr>';$('allRows').innerHTML=sorted.map(t=>tableRow(t,'all')).join('')||'<tr><td colspan="6">Nenhum lançamento cadastrado.</td></tr>';$('extractRows').innerHTML=sorted.map(t=>tableRow(t,'extract')).join('')||'<tr><td colspan="5">Nenhum lançamento cadastrado.</td></tr>';
  const inc=visible.filter(t=>t.type==='income').reduce((s,t)=>s+t.amount,0),out=visible.filter(t=>t.type==='expense').reduce((s,t)=>s+t.amount,0);$('incomeTotal').textContent=brl(inc);$('expenseTotal').textContent=brl(out);$('balanceTotal').textContent=brl(inc-out);/* Faturas em aberto sao atualizadas separadamente por SELECT. */dashboardPeriodLabel();renderSettlement();updateCharts();window.dispatchEvent(new Event('pfc:reportsUpdated'));}
 // PFC v4.6.1: total pendente de todas as faturas (inclusive futuras).
@@ -90,13 +102,13 @@ function summarizeOpenCardInvoices(cardRows,purchaseRows,installmentRows,payment
  const cardsById=new Map(cardRows.map(c=>[c.id,c]));
  const purchasesById=new Map(purchaseRows.map(p=>[p.id,p]));
  const reversed=new Set(reversalRows.map(r=>r.invoice_payment_id));
-  const reversedAdjustments=new Set(adjustmentReversalRows.map(r=>r.adjustment_id));
+ const reversedAdjustments=new Set(adjustmentReversalRows.map(r=>r.adjustment_id));
  const groups=new Map();
  for(const item of installmentRows){
   const purchase=purchasesById.get(item.purchase_id);
   if(!purchase||!cardsById.has(purchase.card_id)||!item.invoice_due_on)continue;
   const key=purchase.card_id+'|'+item.invoice_due_on.slice(0,7);
-  const entry=groups.get(key)||{card:cardsById.get(purchase.card_id).label,month:item.invoice_due_on.slice(0,7),due:item.invoice_due_on,totalCents:0,paidCents:0};
+  const entry=groups.get(key)||{card:cardsById.get(purchase.card_id).label,month:item.invoice_due_on.slice(0,7),due:item.invoice_due_on,totalCents:0,paidCents:0,adjustmentCents:0};
   entry.totalCents+=Math.round(Number(item.amount||0)*100);
   if(item.invoice_due_on<entry.due)entry.due=item.invoice_due_on;
   groups.set(key,entry);
@@ -106,12 +118,12 @@ function summarizeOpenCardInvoices(cardRows,purchaseRows,installmentRows,payment
   const entry=groups.get(payment.card_id+'|'+payment.invoice_month.slice(0,7));
   if(entry)entry.paidCents+=Math.round(Number(payment.amount||0)*100);
  }
-  for(const adjustment of adjustmentRows){
-   if(reversedAdjustments.has(adjustment.id)||!adjustment.invoice_month)continue;
-   const entry=groups.get(adjustment.card_id+'|'+String(adjustment.invoice_month).slice(0,7));
-   if(entry)entry.adjustmentCents=(entry.adjustmentCents||0)+Math.round(Number(adjustment.amount||0)*100);
-  }
-  const open=[...groups.values()].map(g=>({...g,pendingCents:Math.max(0,g.totalCents-g.paidCents-(g.adjustmentCents||0))}))
+ for(const adjustment of adjustmentRows){
+  if(reversedAdjustments.has(adjustment.id)||!adjustment.invoice_month)continue;
+  const entry=groups.get(adjustment.card_id+'|'+adjustment.invoice_month.slice(0,7));
+  if(entry)entry.adjustmentCents+=Math.round(Number(adjustment.amount||0)*100);
+ }
+ const open=[...groups.values()].map(g=>({...g,pendingCents:Math.max(0,g.totalCents-g.paidCents-g.adjustmentCents)}))
   .filter(g=>g.pendingCents>0).sort((a,b)=>a.due.localeCompare(b.due)||a.card.localeCompare(b.card,'pt-BR'));
  return {open,totalCents:open.reduce((sum,g)=>sum+g.pendingCents,0)};
 }
@@ -130,8 +142,8 @@ async function refreshOpenCardInvoices(){
    sb.from('card_installments').select('purchase_id,amount,invoice_due_on').eq('household_id',C.householdId),
    sb.from('invoice_payments').select('id,card_id,invoice_month,amount').eq('household_id',C.householdId),
    sb.from('invoice_payment_reversals').select('invoice_payment_id').eq('household_id',C.householdId),
-    sb.from('invoice_adjustments').select('id,card_id,invoice_month,amount').eq('household_id',C.householdId),
-    sb.from('invoice_adjustment_reversals').select('adjustment_id').eq('household_id',C.householdId)
+   sb.from('invoice_adjustments').select('id,card_id,invoice_month,amount').eq('household_id',C.householdId),
+   sb.from('invoice_adjustment_reversals').select('adjustment_id').eq('household_id',C.householdId)
   ]);
   for(const result of results)if(result.error)throw result.error;
   if(sequence!==invoiceRefreshSequence||!user)return;
@@ -155,7 +167,7 @@ async function refreshOpenCardInvoices(){
 }
 function renderSettlement(){
  const period=$('settlementPeriod').value,selected=$('settlementMonth').value;
- const rows=tx.filter(t=>t.type==='expense'&&t.expenseScope==='common'&&(period==='all'||t.date.slice(0,7)===selected));
+ const rows=tx.filter(t=>t.type==='expense'&&t.expenseScope==='common'&&(period==='all'||t.settlementDate.slice(0,7)===selected));
  const pay=transfers.filter(t=>!t.cancelled_at&&(period==='all'||t.settlement_period?.slice(0,7)===selected));
  const totalCents=rows.reduce((s,t)=>s+Math.round(t.amount*100),0),xCents=rows.filter(t=>t.owner==='Xavier').reduce((s,t)=>s+Math.round(t.amount*100),0);
  const taCents=totalCents-xCents;
@@ -172,7 +184,7 @@ function renderSettlement(){
  if(Math.abs(diff)<0.5)r.innerHTML='<span>Acerto equilibrado</span><strong>Ninguem deve nada neste periodo.</strong>';
  else if(diff>0)r.innerHTML=`<span>Saldo apos transferencias</span><strong>Talita deve ${brl(diff/100)} ao Xavier.</strong>`;
  else r.innerHTML=`<span>Saldo apos transferencias</span><strong>Xavier deve ${brl(-diff/100)} a Talita.</strong>`;
- $('commonRows').innerHTML=rows.map(t=>`<tr><td>${esc(t.description)}</td><td>${fmt(t.date)}</td><td>${esc(t.owner)}</td><td class="right">${brl(t.amount)}</td></tr>`).join('')||'<tr><td colspan="4">Nenhuma despesa comum neste periodo.</td></tr>';
+ $('commonRows').innerHTML=rows.map(t=>`<tr><td>${esc(t.description)}</td><td>${fmt(t.date)}${t.settlementDate.slice(0,7)!==t.date.slice(0,7)?` <small title="Competência de rateio: ${esc(t.settlementDate.slice(0,7))}">(comp. ${esc(t.settlementDate.slice(5,7)+'/'+t.settlementDate.slice(0,4))})</small>`:''}</td><td>${esc(t.owner)}</td><td class="right">${brl(t.amount)}</td></tr>`).join('')||'<tr><td colspan="4">Nenhuma despesa comum neste periodo.</td></tr>';
  $('settlementsRows').innerHTML=pay.map(p=>`<tr><td>${fmt(p.paid_on)}</td><td>${esc(C.members[p.from_user_id]||'?')}</td><td>${esc(C.members[p.to_user_id]||'?')}</td><td>${esc(p.settlement_period?.slice(0,7)||'')}</td><td class="right">${brl(p.amount)}</td></tr>`).join('')||'<tr><td colspan="5">Nenhuma transferencia de acerto neste periodo.</td></tr>';
 }
 async function recordSettlement(){
