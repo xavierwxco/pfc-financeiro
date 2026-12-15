@@ -5,7 +5,7 @@
   <meta name="theme-color" content="#101828"><title>PFC — Financeira Completa</title>
   <link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=Manrope:wght@500;600;700;800&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="styles.css?v=511">
+  <link rel="stylesheet" href="styles.css?v=523acertoui1">
 <style id="bank518-styles">
 .bank518-filters{display:flex;gap:12px;flex-wrap:wrap;align-items:end;margin:16px 0}
 .bank518-filters label{display:flex;flex-direction:column;gap:6px;font-size:.82rem;font-weight:600;flex:1 1 180px;min-width:145px}
@@ -211,17 +211,17 @@
       </section>
       <section class="view" id="view-transactions"><article class="panel"><div class="panel-head"><div><h2>Lançamentos</h2><p>Registre receitas, despesas e compras parceladas.</p></div><button class="primary-btn" id="newTransaction2">＋ Novo lançamento</button></div><div class="table-scroll"><table><thead><tr><th>DESCRIÇÃO</th><th>TIPO</th><th>CATEGORIA</th><th>DATA</th><th>RESPONSÁVEL</th><th class="right">VALOR</th></tr></thead><tbody id="allRows"></tbody></table></div></article></section>
       <section class="view" id="view-extract"><article class="panel"><div class="panel-head"><div><h2>Extrato contínuo</h2><p>Visão unificada das movimentações da família.</p></div><button class="outline-btn" id="exportCsv">↓ Exportar CSV</button></div><div class="table-scroll"><table><thead><tr><th>DATA</th><th>DESCRIÇÃO</th><th>CATEGORIA</th><th>CONTA / CARTÃO</th><th class="right">VALOR</th></tr></thead><tbody id="extractRows"></tbody></table></div></article></section>
-      <section class="view" id="view-settlement">
-        <div class="section-intro"><h2>Acerto de contas familiar</h2><p>Divisão fixa de 50% para cada um. Somente despesas marcadas como comuns entram neste cálculo.</p></div>
+      <section class="view pfc-settlement-modern" id="view-settlement">
+        <div class="section-intro pfc-settlement-intro"><h2>Acerto de contas familiar</h2><p>Divisão fixa de 50% para cada um. Somente despesas marcadas como comuns entram neste cálculo.</p></div>
         <article class="panel settlement-panel">
           <div class="settlement-toolbar"><div><label for="settlementPeriod">Período do acerto</label><select id="settlementPeriod"><option value="month">Mês selecionado</option><option value="all">Todo o histórico</option></select><input id="settlementMonth" type="month" aria-label="Mês do acerto" /></div><div class="split-rule">DIVISÃO DEFINIDA <b>50% / 50%</b></div></div>
           <div class="settlement-metrics">
-            <div><small>Total de despesas comuns</small><strong id="commonTotal">R$ 0,00</strong></div>
-            <div><small>Parte de cada um</small><strong id="eachShare">R$ 0,00</strong></div>
-            <div><small>Pago por Xavier</small><strong id="xavierPaid">R$ 0,00</strong></div>
-            <div><small>Pago por Talita</small><strong id="talitaPaid">R$ 0,00</strong></div>
+            <div class="pfc-settlement-kpi pfc-settlement-kpi-total"><span class="pfc-settlement-kpi-icon" aria-hidden="true">▣</span><div><small>Total de despesas comuns</small><strong id="commonTotal">R$ 0,00</strong></div></div>
+            <div class="pfc-settlement-kpi"><span class="pfc-settlement-kpi-icon" aria-hidden="true">◈</span><div><small>Parte de cada um</small><strong id="eachShare">R$ 0,00</strong></div></div>
+            <div class="pfc-settlement-kpi"><span class="pfc-settlement-kpi-icon" aria-hidden="true">♙</span><div><small>Pago por Xavier</small><strong id="xavierPaid">R$ 0,00</strong></div></div>
+            <div class="pfc-settlement-kpi"><span class="pfc-settlement-kpi-icon" aria-hidden="true">♙</span><div><small>Pago por Talita</small><strong id="talitaPaid">R$ 0,00</strong></div></div>
           </div>
-          <div class="settlement-result" id="settlementResult"><span>Acerto equilibrado</span><strong>Não há valores pendentes.</strong></div>
+          <div class="settlement-result" id="settlementResult" role="status" aria-live="polite"><span>Acerto equilibrado</span><strong>Não há valores pendentes.</strong></div>
           <div class="settlement-note">Transferências de acerto registradas: <strong id="settlementsApplied">R$ 0,00</strong></div><p class="settlement-note">Despesas individuais não entram na divisão. O responsável informado no lançamento é considerado quem efetivamente pagou.</p>
         </article>
         <article class="panel settlement-panel">
